@@ -120,7 +120,20 @@ workflows:
             echo "ERROR: withFmtXcode26Fix did not inject the Xcode 26 fmt workaround into ios/Podfile."
             exit 1
           fi
-          echo "iOS project generated and Xcode 26 fmt workaround is present."
+          # plugins/withIosPodDeploymentTarget must also run before pod install.
+          # Xcode 27 rejects pod targets whose IPHONEOS_DEPLOYMENT_TARGET is
+          # below 15.0 (RNSVG-RNSVGFilters is 12.4, RNCAsyncStorage resources
+          # is 13.4). The hook raises every pod target to the app target.
+          if ! grep -q '# withIosPodDeploymentTarget' ios/Podfile; then
+            echo "ERROR: withIosPodDeploymentTarget did not inject the Xcode 27 deployment target workaround into ios/Podfile."
+            exit 1
+          fi
+          post_install_count=$(grep -c '^[[:space:]]*post_install do |installer|' ios/Podfile || true)
+          if [ "$post_install_count" -ne 1 ]; then
+            echo "ERROR: ios/Podfile has ${post_install_count} post_install hooks; CocoaPods allows one."
+            exit 1
+          fi
+          echo "iOS project generated. Xcode 26 fmt workaround and Xcode 27 deployment target bump are present."
 
       - name: Install CocoaPods
         script: |
