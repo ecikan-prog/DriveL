@@ -70,7 +70,6 @@ workflows:
         distribution_type: app_store
         bundle_identifier: app.drivelegal.mobile
       vars:
-        BUNDLE_ID: app.drivelegal.mobile
         # Live App Store Connect app for app.drivelegal.mobile
         # (SKU drivelegal-ios-001). DriveLegal/eas.json still lists the unused
         # draft 6782220073; build-number lookups must use the live app.
@@ -134,10 +133,11 @@ workflows:
       - name: Set up automatic iOS code signing
         script: |
           set -euo pipefail
-          keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
-          keychain add-certificates
-
+          # environment.ios_signing already installs the App Store certificate
+          # and provisioning profile into the build keychain. Do not initialize
+          # a new keychain or fetch signing files here: that requires
+          # CERTIFICATE_PRIVATE_KEY, which is not set, and replaces the
+          # identities Codemagic just configured.
           cd "$CM_BUILD_DIR/DriveLegal/ios"
           shopt -s nullglob
           projects=(./*.xcodeproj)
