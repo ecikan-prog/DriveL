@@ -39,6 +39,28 @@ const FMT_11_0_2_GUARD = `#elif defined(__apple_build_version__) && __apple_buil
 #  define FMT_USE_CONSTEVAL 0  // consteval is broken in Apple clang < 14.
 `;
 
+const GLOG_SUPPORT_MODULEMAP = "Target Support Files/glog/glog.modulemap";
+const GLOG_PUBLIC_MODULEMAP = "Headers/Public/glog/glog.modulemap";
+const FMT_MODULEMAP = "Target Support Files/fmt/fmt.modulemap";
+
+// CocoaPods 1.16 Generator::ModuleMap output for glog (DEFINES_MODULE = YES,
+// no custom module map). One leading space is what strip_heredoc emits.
+const COCOAPODS_GLOG_MODULEMAP = `module glog {
+ umbrella header "glog-umbrella.h"
+
+ export *
+ module * { export * }
+}
+`;
+
+const REWRITTEN_GLOG_MODULEMAP = `module glog {
+  umbrella header "glog-umbrella.h"
+  exclude header "glog/log_severity.h"
+  exclude header "glog/vlog_is_on.h"
+  export *
+}
+`;
+
 function postInstallCount(podfile: string) {
   return podfile
     .split("\n")
@@ -61,6 +83,11 @@ describe("withFmtXcode26Fix", () => {
     expect(patched).toContain("installer.pods_project.targets.each");
     expect(patched).toContain("user_project.native_targets.each");
     expect(patched).not.toContain("next unless target.name == 'fmt'");
+    expect(patched).toContain("glog.modulemap");
+    expect(patched).toContain("File.exist?(glog_modulemap)");
+    expect(patched).toContain('exclude header "glog/log_severity.h"');
+    expect(patched).toContain('exclude header "glog/vlog_is_on.h"');
+    expect(patched).not.toContain("build_settings['DEFINES_MODULE'] = 'NO'");
     expect(patched.indexOf(FMT_XCODE26_MARKER)).toBeLessThan(
       patched.indexOf("react_native_post_install("),
     );
@@ -196,6 +223,122 @@ describe("withFmtXcode26Fix", () => {
     });
     expect(result.fmtBaseH).toBe(header);
   });
+
+  it("rewrites an existing CocoaPods glog.modulemap and keeps DEFINES_MODULE", () => {
+    const fmtModulemap =
+      'module fmt {\n  umbrella header "fmt-umbrella.h"\n  export *\n  module * { export * }\n}\n';
+    const first = runSnippet({
+      podsProject: {},
+      podsTargets: { glog: { DEFINES_MODULE: "YES" } },
+      userProjects: [],
+      modulemaps: {
+        [GLOG_SUPPORT_MODULEMAP]: COCOAPODS_GLOG_MODULEMAP,
+        [GLOG_PUBLIC_MODULEMAP]: COCOAPODS_GLOG_MODULEMAP,
+        [FMT_MODULEMAP]: fmtModulemap,
+      },
+    });
+
+    expect(first.glogModulemaps[GLOG_SUPPORT_MODULEMAP]).toBe(
+      REWRITTEN_GLOG_MODULEMAP,
+    );
+    expect(first.glogModulemaps[GLOG_PUBLIC_MODULEMAP]).toBe(
+      REWRITTEN_GLOG_MODULEMAP,
+    );
+    expect(first.fmtModulemap).toBe(fmtModulemap);
+    expect(first.podsTargets.glog).toMatchObject({
+      DEFINES_MODULE: "YES",
+      SWIFT_ENABLE_EXPLICIT_MODULES: "NO",
+      CLANG_ENABLE_EXPLICIT_MODULES: "NO",
+    });
+
+    const second = runSnippet({
+      podsProject: {},
+      podsTargets: { glog: { DEFINES_MODULE: "YES" } },
+      userProjects: [],
+      modulemaps: {
+        [GLOG_SUPPORT_MODULEMAP]:
+          first.glogModulemaps[GLOG_SUPPORT_MODULEMAP] ?? "",
+        [GLOG_PUBLIC_MODULEMAP]:
+          first.glogModulemaps[GLOG_PUBLIC_MODULEMAP] ?? "",
+      },
+    });
+    expect(second.glogModulemaps[GLOG_SUPPORT_MODULEMAP]).toBe(
+      REWRITTEN_GLOG_MODULEMAP,
+    );
+    expect(second.glogModulemaps[GLOG_PUBLIC_MODULEMAP]).toBe(
+      REWRITTEN_GLOG_MODULEMAP,
+    );
+  });
+
+  it("rewrites the public glog.modulemap through its symlink to Target Support Files", () => {
+    const result = runSnippet({
+      podsProject: {},
+      podsTargets: { glog: { DEFINES_MODULE: "YES" } },
+      userProjects: [],
+      modulemaps: {
+        [GLOG_SUPPORT_MODULEMAP]: COCOAPODS_GLOG_MODULEMAP,
+      },
+      symlinks: {
+        [GLOG_PUBLIC_MODULEMAP]:
+          "../../../Target Support Files/glog/glog.modulemap",
+      },
+    });
+
+    expect(result.glogPublicModulemapIsSymlink).toBe(true);
+    expect(result.glogModulemaps[GLOG_SUPPORT_MODULEMAP]).toBe(
+      REWRITTEN_GLOG_MODULEMAP,
+    );
+    expect(result.glogModulemaps[GLOG_PUBLIC_MODULEMAP]).toBe(
+      REWRITTEN_GLOG_MODULEMAP,
+    );
+    expect(result.podsTargets.glog?.DEFINES_MODULE).toBe("YES");
+  });
+
+  it("leaves a missing glog.modulemap untouched", () => {
+    const result = runSnippet({
+      podsProject: {},
+      podsTargets: { glog: { DEFINES_MODULE: "YES" } },
+      userProjects: [],
+    });
+
+    expect(result.glogModulemaps[GLOG_SUPPORT_MODULEMAP]).toBeNull();
+    expect(result.glogModulemaps[GLOG_PUBLIC_MODULEMAP]).toBeNull();
+    expect(result.glogPublicModulemapIsSymlink).toBe(false);
+    expect(result.fmtModulemap).toBeNull();
+    expect(result.podsTargets.glog?.DEFINES_MODULE).toBe("YES");
+  });
+
+  it("leaves textual and framework glog module maps untouched", () => {
+    const textual = `module glog {
+  textual header "log_severity.h"
+  textual header "logging.h"
+  textual header "raw_logging.h"
+  textual header "stl_logging.h"
+  textual header "vlog_is_on.h"
+  export *
+}
+`;
+    const framework = `framework module glog {
+  umbrella header "glog-umbrella.h"
+
+  export *
+  module * { export * }
+}
+`;
+    const result = runSnippet({
+      podsProject: {},
+      podsTargets: { glog: { DEFINES_MODULE: "YES" } },
+      userProjects: [],
+      modulemaps: {
+        [GLOG_SUPPORT_MODULEMAP]: textual,
+        [GLOG_PUBLIC_MODULEMAP]: framework,
+      },
+    });
+
+    expect(result.glogModulemaps[GLOG_SUPPORT_MODULEMAP]).toBe(textual);
+    expect(result.glogModulemaps[GLOG_PUBLIC_MODULEMAP]).toBe(framework);
+    expect(result.podsTargets.glog?.DEFINES_MODULE).toBe("YES");
+  });
 });
 
 type Settings = Record<string, string>;
@@ -209,12 +352,24 @@ function runSnippet(input: {
     targets: Record<string, Settings>;
   }>;
   fmtHeader?: string;
+  modulemaps?: Record<string, string>;
+  symlinks?: Record<string, string>;
 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fmt-xcode26-"));
   if (input.fmtHeader !== undefined) {
     const headerDir = path.join(dir, "fmt", "include", "fmt");
     fs.mkdirSync(headerDir, { recursive: true });
     fs.writeFileSync(path.join(headerDir, "base.h"), input.fmtHeader);
+  }
+  for (const [relative, contents] of Object.entries(input.modulemaps ?? {})) {
+    const full = path.join(dir, relative);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, contents);
+  }
+  for (const [relative, target] of Object.entries(input.symlinks ?? {})) {
+    const full = path.join(dir, relative);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.symlinkSync(target, full);
   }
 
   const ruby = `require 'json'
@@ -316,6 +471,19 @@ result = {
 }
 header = File.join(${JSON.stringify(dir)}, 'fmt', 'include', 'fmt', 'base.h')
 result['fmtBaseH'] = File.exist?(header) ? File.read(header) : nil
+glog_modulemaps = {}
+[
+  'Target Support Files/glog/glog.modulemap',
+  'Headers/Public/glog/glog.modulemap',
+].each do |relative|
+  full = File.join(${JSON.stringify(dir)}, relative)
+  glog_modulemaps[relative] = File.exist?(full) ? File.read(full) : nil
+end
+result['glogModulemaps'] = glog_modulemaps
+public_modulemap = File.join(${JSON.stringify(dir)}, 'Headers/Public/glog/glog.modulemap')
+result['glogPublicModulemapIsSymlink'] = File.symlink?(public_modulemap)
+fmt_modulemap = File.join(${JSON.stringify(dir)}, 'Target Support Files/fmt/fmt.modulemap')
+result['fmtModulemap'] = File.exist?(fmt_modulemap) ? File.read(fmt_modulemap) : nil
 puts JSON.generate(result)
 `;
 
@@ -334,6 +502,9 @@ puts JSON.generate(result)
         saveCount: number;
       }>;
       fmtBaseH: string | null;
+      glogModulemaps: Record<string, string | null>;
+      glogPublicModulemapIsSymlink: boolean;
+      fmtModulemap: string | null;
     };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

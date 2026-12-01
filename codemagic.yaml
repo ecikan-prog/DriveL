@@ -77,7 +77,10 @@ workflows:
       # React Native 0.81.5 (Expo SDK 54) requires Node >= 20.19.4.
       # Same pin as DriveLegal/eas.json build.production.node.
       node: 20.19.4
-      xcode: latest
+      # Codemagic `latest` is Xcode 27.2, which failed ios-release Build #5
+      # (c065c28) while compiling NitroModules against the glog module.
+      # App Store Connect accepts Xcode 26.6 until April 2027.
+      xcode: 26.6
       cocoapods: default
 
     scripts:
@@ -113,13 +116,17 @@ workflows:
             echo "ERROR: ios/Podfile was not generated."
             exit 1
           fi
-          # plugins/withFmtXcode26Fix must run before pod install. Xcode 27.2
-          # defaults SWIFT_ENABLE_EXPLICIT_MODULES to YES and then fails while
-          # emitting glog's explicit PCM (logging.h includes a header inside
-          # namespace google). React Native only disables that default when it
-          # is NOT built from source. The plugin turns Swift and Clang explicit
-          # modules off for every pod and the app target, and still patches
-          # fmt 11.0.2's consteval check.
+          # plugins/withFmtXcode26Fix must run before pod install. Xcode 26+
+          # defaults SWIFT_ENABLE_EXPLICIT_MODULES to YES. React Native only
+          # disables that default when it is NOT built from source. The plugin
+          # turns Swift and Clang explicit modules off for every pod and the
+          # app target, and still patches fmt 11.0.2's consteval check.
+          # NitroModules also includes glog/logging.h while glog keeps
+          # DEFINES_MODULE = YES. CocoaPods' glog.modulemap then builds
+          # glog/log_severity.h and glog/vlog_is_on.h as submodules, which
+          # Clang rejects inside namespace google ("could not build module
+          # 'glog'"). The plugin rewrites that generated module map so those
+          # headers are excluded and stay textual. DEFINES_MODULE stays YES.
           if ! grep -q '# withFmtXcode26Fix' ios/Podfile; then
             echo "ERROR: withFmtXcode26Fix did not inject the Xcode 26/27 workaround into ios/Podfile."
             exit 1
@@ -140,6 +147,26 @@ workflows:
             echo "ERROR: explicit modules are still disabled for the fmt pod only."
             exit 1
           fi
+          if ! grep -Fq "glog.modulemap" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not rewrite the CocoaPods glog.modulemap."
+            exit 1
+          fi
+          if ! grep -Fq "File.exist?(glog_modulemap)" ios/Podfile; then
+            echo "ERROR: ios/Podfile rewrites glog.modulemap without checking that CocoaPods generated it."
+            exit 1
+          fi
+          if ! grep -Fq 'exclude header "glog/log_severity.h"' ios/Podfile; then
+            echo "ERROR: ios/Podfile does not exclude glog/log_severity.h from the glog module."
+            exit 1
+          fi
+          if ! grep -Fq 'exclude header "glog/vlog_is_on.h"' ios/Podfile; then
+            echo "ERROR: ios/Podfile does not exclude glog/vlog_is_on.h from the glog module."
+            exit 1
+          fi
+          if grep -Fq "build_settings['DEFINES_MODULE'] = 'NO'" ios/Podfile; then
+            echo "ERROR: ios/Podfile sets DEFINES_MODULE=NO. glog must stay a module."
+            exit 1
+          fi
           # plugins/withIosPodDeploymentTarget must also run before pod install.
           # Xcode 27 rejects pod targets whose IPHONEOS_DEPLOYMENT_TARGET is
           # below 15.0 (RNSVG-RNSVGFilters is 12.4, RNCAsyncStorage resources
@@ -153,7 +180,7 @@ workflows:
             echo "ERROR: ios/Podfile has ${post_install_count} post_install hooks; CocoaPods allows one."
             exit 1
           fi
-          echo "iOS project generated. Explicit modules are off for pods and the app, and the Xcode 27 deployment target bump is present."
+          echo "iOS project generated. Explicit modules are off, the glog module map rewrite is injected, and the Xcode 27 deployment target bump is present."
 
       - name: Install CocoaPods
         script: |
@@ -268,9 +295,10 @@ workflows:
           # xcode-project build-ipa forwards archive build settings with
           # --archive-xcargs. A custom value replaces the tool default
           # COMPILER_INDEX_STORE_ENABLE=NO, so keep that setting. Command-line
-          # settings override the Xcode 27.2 default and any target xcconfig.
+          # settings override the Xcode 26.6 default and any target xcconfig.
           # The Podfile post_install applies the same Swift flag, plus
-          # CLANG_ENABLE_EXPLICIT_MODULES=NO, for EAS and local builds.
+          # CLANG_ENABLE_EXPLICIT_MODULES=NO, and rewrites glog.modulemap
+          # for EAS and local builds.
           xcode-project build-ipa \
             --workspace "$WORKSPACE" \
             --scheme "$SCHEME" \
