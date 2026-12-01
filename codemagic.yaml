@@ -113,11 +113,31 @@ workflows:
             echo "ERROR: ios/Podfile was not generated."
             exit 1
           fi
-          # plugins/withFmtXcode26Fix must run before pod install. Xcode 26
-          # otherwise fails to compile fmt 11.0.2 when React Native is built
-          # from source (expo-build-properties ios.buildReactNativeFromSource).
+          # plugins/withFmtXcode26Fix must run before pod install. Xcode 27.2
+          # defaults SWIFT_ENABLE_EXPLICIT_MODULES to YES and then fails while
+          # emitting glog's explicit PCM (logging.h includes a header inside
+          # namespace google). React Native only disables that default when it
+          # is NOT built from source. The plugin turns Swift and Clang explicit
+          # modules off for every pod and the app target, and still patches
+          # fmt 11.0.2's consteval check.
           if ! grep -q '# withFmtXcode26Fix' ios/Podfile; then
-            echo "ERROR: withFmtXcode26Fix did not inject the Xcode 26 fmt workaround into ios/Podfile."
+            echo "ERROR: withFmtXcode26Fix did not inject the Xcode 26/27 workaround into ios/Podfile."
+            exit 1
+          fi
+          if ! grep -Fq "build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not set SWIFT_ENABLE_EXPLICIT_MODULES=NO."
+            exit 1
+          fi
+          if ! grep -Fq "build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not set CLANG_ENABLE_EXPLICIT_MODULES=NO."
+            exit 1
+          fi
+          if ! grep -Fq "user_project.native_targets.each" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not disable explicit modules on the app target."
+            exit 1
+          fi
+          if grep -Fq "next unless target.name == 'fmt'" ios/Podfile; then
+            echo "ERROR: explicit modules are still disabled for the fmt pod only."
             exit 1
           fi
           # plugins/withIosPodDeploymentTarget must also run before pod install.
@@ -133,7 +153,7 @@ workflows:
             echo "ERROR: ios/Podfile has ${post_install_count} post_install hooks; CocoaPods allows one."
             exit 1
           fi
-          echo "iOS project generated. Xcode 26 fmt workaround and Xcode 27 deployment target bump are present."
+          echo "iOS project generated. Explicit modules are off for pods and the app, and the Xcode 27 deployment target bump is present."
 
       - name: Install CocoaPods
         script: |
@@ -245,9 +265,13 @@ workflows:
           fi
           echo "Using workspace: $WORKSPACE"
           echo "Using scheme: $SCHEME"
+          # Command-line settings override the Xcode 27.2 default and any
+          # target xcconfig. The Podfile post_install applies the same Swift
+          # flag, plus CLANG_ENABLE_EXPLICIT_MODULES=NO, for EAS and local builds.
           xcode-project build-ipa \
             --workspace "$WORKSPACE" \
-            --scheme "$SCHEME"
+            --scheme "$SCHEME" \
+            --xcargs="SWIFT_ENABLE_EXPLICIT_MODULES=NO"
 
     artifacts:
       - DriveLegal/build/ios/ipa/*.ipa
