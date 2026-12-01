@@ -21,6 +21,12 @@
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DriverType } from "@/lib/local-auth";
+import { formatHoursMinutes } from "./duration-format";
+import {
+  formatBreakDetails,
+  formatExportLocation,
+  toAsciiSpaces,
+} from "./export-text";
 const ACTIVE_SHIFT_KEY = "gnzl_active_shift";
 const LOGS_KEY = "gnzl_logs";
 
@@ -1334,15 +1340,7 @@ export function formatDuration(seconds: number): string {
     .join(":");
 }
 
-export function formatHoursMinutes(seconds: number): string {
-  const safeSeconds = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(safeSeconds / 3600);
-  const minutes = Math.floor((safeSeconds % 3600) / 60);
-
-  if (hours === 0) return `${minutes}m`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}m`;
-}
+export { formatHoursMinutes };
 
 export function formatTime(isoString: string): string {
   return new Date(isoString).toLocaleTimeString("en-NZ", {
@@ -1364,7 +1362,7 @@ export function formatDate(isoString: string): string {
 // ─── CSV Export ───────────────────────────────────────────────────────────────
 
 function csvCell(value: string | number | undefined): string {
-  const text = value === undefined ? "" : String(value);
+  const text = toAsciiSpaces(value === undefined || value === null ? "" : String(value));
   return `"${text.replace(/"/g, '""')}"`;
 }
 
@@ -1423,6 +1421,9 @@ export function logsToCSV(
     "End Odometer",
     "Distance Km",
     "Odometer Amendment Required",
+    "Start Location",
+    "End Location",
+    "Break Details",
   ]
     .map(csvCell)
     .join(",");
@@ -1461,6 +1462,9 @@ export function logsToCSV(
       log.endOdometer,
       log.distanceKm,
       log.odometerInverted ? "YES" : "NO",
+      formatExportLocation(log.startLocation),
+      formatExportLocation(log.endLocation),
+      formatBreakDetails(breaks, formatTime),
     ]
       .map(csvCell)
       .join(",");

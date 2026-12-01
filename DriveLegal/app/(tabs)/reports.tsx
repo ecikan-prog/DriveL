@@ -13,6 +13,7 @@ import { useRouter } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { useAuthContext } from "@/lib/auth-context";
 import { getAllLogs, formatHoursMinutes, DailyLog } from "@/lib/logbook-storage";
+import { formatWithinLimitsPercent } from "@/lib/report-summary";
 import { evaluateLogCompliance } from "@/lib/compliance";
 
 import { getDrivingLimitSeconds } from "@/hooks/use-nzta-compliance";
@@ -132,7 +133,7 @@ const compliantShifts = filteredLogs.filter((log) => {
 }).length;
 
 return (
-    <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#003366]" safeAreaClassName="bg-[#003366]">
+    <ScreenContainer edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: "#003366" }} containerClassName="bg-[#003366]" safeAreaClassName="bg-[#003366]">
       {/* Header */}
       <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 }}>
         <Text style={{ color: "#FFFFFF", fontSize: 22, fontWeight: "800" }}>Reports</Text>
@@ -198,7 +199,7 @@ return (
                 <Text style={{ fontSize: 10, color: "#6B7A99" }}>Driving</Text>
               </View>
               <View style={{ alignItems: "center" }}>
-                <Text style={{ fontSize: 24, fontWeight: "800", color: "#22C55E" }}>{totalShifts > 0 ? Math.round((compliantShifts / totalShifts) * 100) : 100}%</Text>
+                <Text style={{ fontSize: 24, fontWeight: "800", color: "#22C55E" }}>{formatWithinLimitsPercent(compliantShifts, totalShifts)}</Text>
                 <Text style={{ fontSize: 10, color: "#6B7A99" }}>Within Limits</Text>
               </View>
             </View>
