@@ -57,3 +57,193 @@ workflows:
 
     artifacts:
       - DriveLegal/android/app/build/outputs/bundle/release/*.aab
+
+  ios-release:
+    name: DriveLegal iOS (TestFlight)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: DriveLegal
+
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.drivelegal.mobile
+      vars:
+        BUNDLE_ID: app.drivelegal.mobile
+        # Live App Store Connect app for app.drivelegal.mobile
+        # (SKU drivelegal-ios-001). DriveLegal/eas.json still lists the unused
+        # draft 6782220073; build-number lookups must use the live app.
+        APP_STORE_APPLE_ID: "6787022816"
+      # React Native 0.81.5 (Expo SDK 54) requires Node >= 20.19.4.
+      # Same pin as DriveLegal/eas.json build.production.node.
+      node: 20.19.4
+      xcode: latest
+      cocoapods: default
+
+    scripts:
+      - name: Install dependencies
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+
+          node -e 'const [maj, min, pat] = process.versions.node.split(".").map(Number); if (maj < 20 || (maj === 20 && (min < 19 || (min === 19 && pat < 4)))) { console.error("Node " + process.versions.node + " is below 20.19.4 required by React Native 0.81.5"); process.exit(1); }'
+
+          # package.json packageManager is pnpm@9.12.0; lockfileVersion is 9.0.
+          export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+          corepack enable
+          if ! corepack prepare pnpm@9.12.0 --activate; then
+            echo "corepack prepare failed; installing pnpm@9.12.0 with npm"
+            npm install -g pnpm@9.12.0
+          fi
+          installed=$(pnpm --version)
+          if [ "$installed" != "9.12.0" ]; then
+            echo "ERROR: expected pnpm 9.12.0 from DriveLegal/package.json, got $installed"
+            exit 1
+          fi
+          pnpm install --frozen-lockfile
+
+      - name: Generate iOS native project
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+          export CI=1
+          export EXPO_NO_TELEMETRY=1
+          pnpm exec expo prebuild --platform ios --clean --no-install --non-interactive
+          if [ ! -f ios/Podfile ]; then
+            echo "ERROR: ios/Podfile was not generated."
+            exit 1
+          fi
+          # plugins/withFmtXcode26Fix must run before pod install. Xcode 26
+          # otherwise fails to compile fmt 11.0.2 when React Native is built
+          # from source (expo-build-properties ios.buildReactNativeFromSource).
+          if ! grep -q '# withFmtXcode26Fix' ios/Podfile; then
+            echo "ERROR: withFmtXcode26Fix did not inject the Xcode 26 fmt workaround into ios/Podfile."
+            exit 1
+          fi
+          echo "iOS project generated and Xcode 26 fmt workaround is present."
+
+      - name: Install CocoaPods
+        script: |
+          set -euo pipefail
+          export LANG=en_US.UTF-8
+          export LC_ALL=en_US.UTF-8
+          cd "$CM_BUILD_DIR/DriveLegal/ios"
+          pod install
+
+      - name: Set up automatic iOS code signing
+        script: |
+          set -euo pipefail
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+
+          cd "$CM_BUILD_DIR/DriveLegal/ios"
+          shopt -s nullglob
+          projects=(./*.xcodeproj)
+          if [ "${#projects[@]}" -ne 1 ]; then
+            echo "ERROR: expected exactly one top-level .xcodeproj in ios/, found ${#projects[@]}"
+            printf '%s\n' "${projects[@]}"
+            exit 1
+          fi
+          xcode-project use-profiles --project "${projects[0]}"
+
+      - name: Increment iOS build number
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+
+          # Prints one non-negative integer. No TestFlight or App Store build
+          # yet is 0. Authentication and API failures abort the build.
+          # --all-versions is the highest build number across versions, so the
+          # next upload stays above every build Apple already has.
+          remote_build() {
+            local description="$1"
+            shift
+            local output status
+            set +e
+            output=$("$@" --platform=IOS --all-versions 2>/tmp/asc-build-number.err)
+            status=$?
+            if [ "$status" -ne 0 ] && grep -qiE 'unrecognized|unknown option|no such option|invalid choice' /tmp/asc-build-number.err; then
+              output=$("$@" --platform=IOS 2>/tmp/asc-build-number.err)
+              status=$?
+            fi
+            set -e
+            if [ "$status" -ne 0 ]; then
+              echo "ERROR: failed to read ${description} build number" >&2
+              cat /tmp/asc-build-number.err >&2
+              return 1
+            fi
+            local number
+            number=$(printf '%s\n' "$output" | awk '/^[0-9]+$/ { n = $0 } END { print n }')
+            if [ -z "$number" ]; then
+              echo "${description} build: none, using 0" >&2
+              echo 0
+              return 0
+            fi
+            echo "${description} build: ${number}" >&2
+            echo "$number"
+          }
+
+          LOCAL_BUILD=$(node -p 'const n = Number(require("./app.json").expo.ios.buildNumber); if (!Number.isInteger(n) || n < 0) { console.error("Invalid expo.ios.buildNumber"); process.exit(1); } n')
+          TF_BUILD=$(remote_build "TestFlight" app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID")
+          AS_BUILD=$(remote_build "App Store" app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID")
+
+          HIGHEST=$LOCAL_BUILD
+          if [ "$((10#$TF_BUILD))" -gt "$((10#$HIGHEST))" ]; then HIGHEST=$TF_BUILD; fi
+          if [ "$((10#$AS_BUILD))" -gt "$((10#$HIGHEST))" ]; then HIGHEST=$AS_BUILD; fi
+          NEW_BUILD=$((10#$HIGHEST + 1))
+
+          echo "Local app.json build: $LOCAL_BUILD"
+          echo "TestFlight highest build: $TF_BUILD"
+          echo "App Store highest build: $AS_BUILD"
+          echo "Apple ID: $APP_STORE_APPLE_ID"
+          echo "Next iOS build number: $NEW_BUILD"
+
+          cd ios
+          agvtool new-version -all "$NEW_BUILD"
+          echo "agvtool what-version: $(agvtool what-version -terse)"
+
+      - name: Build IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+          shopt -s nullglob
+          workspaces=(ios/*.xcworkspace)
+          if [ "${#workspaces[@]}" -ne 1 ]; then
+            echo "ERROR: expected exactly one top-level .xcworkspace under ios/, found ${#workspaces[@]}"
+            printf '%s\n' "${workspaces[@]}"
+            exit 1
+          fi
+          WORKSPACE=${workspaces[0]}
+          PROJECT_NAME=$(basename "$WORKSPACE" .xcworkspace)
+          scheme_dir="ios/${PROJECT_NAME}.xcodeproj/xcshareddata/xcschemes"
+          shopt -s nullglob
+          schemes=("${scheme_dir}"/*.xcscheme)
+          preferred="${scheme_dir}/${PROJECT_NAME}.xcscheme"
+          if [ -f "$preferred" ]; then
+            SCHEME=$PROJECT_NAME
+          elif [ "${#schemes[@]}" -eq 1 ]; then
+            SCHEME=$(basename "${schemes[0]}" .xcscheme)
+          else
+            echo "ERROR: could not choose a shared scheme for ${PROJECT_NAME}."
+            printf '%s\n' "${schemes[@]}"
+            exit 1
+          fi
+          echo "Using workspace: $WORKSPACE"
+          echo "Using scheme: $SCHEME"
+          xcode-project build-ipa \
+            --workspace "$WORKSPACE" \
+            --scheme "$SCHEME"
+
+    artifacts:
+      - DriveLegal/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+      - DriveLegal/build/ios/xcarchive/**/*.dSYM
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
