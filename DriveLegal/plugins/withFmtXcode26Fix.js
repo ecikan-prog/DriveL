@@ -8,15 +8,27 @@
  * 1) Xcode 26 changed the default for SWIFT_ENABLE_EXPLICIT_MODULES to YES.
  *    Xcode 27.2 also builds Clang explicit modules (CLANG_ENABLE_EXPLICIT_MODULES).
  *    Explicit module builds compile each pod module map to a PCM.
- * 2) glog's public logging.h includes glog/log_severity.h inside
- *    `namespace google { ... }`. Clang accepts that as a textual include, and
- *    as an implicit module on Xcode >= 14.3, but rejects it while emitting an
- *    explicit PCM (`import of module 'glog.glog.log_severity' appears within
- *    namespace 'google'`). Codemagic Xcode 27.2 fails in
- *    SwiftExplicitDependencyGeneratePcm (`swift-frontend -emit-pcm -module-name glog`).
+ * 2) glog's public logging.h includes glog/log_severity.h and
+ *    glog/vlog_is_on.h inside `namespace google { ... }`. Clang accepts that
+ *    as a textual include, but rejects it when those headers are submodules
+ *    (`import of module 'glog.glog.log_severity' appears within namespace
+ *    'google'`). Two builds hit this:
+ *    - Xcode 27.2 emits an explicit PCM in SwiftExplicitDependencyGeneratePcm.
+ *    - NitroModules (react-native-nitro-modules 0.37) includes
+ *      <glog/logging.h> from Swift. SwiftCompile then builds the glog Clang
+ *      module and fails with "could not build module 'glog'" /
+ *      "could not build Objective-C module 'NitroModules'". Turning explicit
+ *      modules off does not stop that import.
+ *    React Native 0.81.5's glog podspec keeps DEFINES_MODULE = YES and ships
+ *    no module map, so CocoaPods writes an umbrella map with
+ *    `module * { export * }` at Target Support Files/glog/glog.modulemap and
+ *    symlinks Headers/Public/glog/glog.modulemap to it. React Native 0.84
+ *    marks those headers textual in a custom module map. This plugin rewrites
+ *    the generated map instead: exclude the two headers so they stay textual
+ *    includes, and leave DEFINES_MODULE = YES so Swift can still resolve glog.
  * 3) Apple Clang in Xcode 26.4+ rejects fmt 11.0.2 consteval checks in base.h.
- *    That failure is a header bug, not an explicit-module bug, and still needs
- *    the source patch below.
+ *    That failure is a header bug, not a module-map bug, and still needs the
+ *    source patch below.
  *
  * React Native 0.81.5 applies SWIFT_ENABLE_EXPLICIT_MODULES=NO only when NOT
  * building React Native from source (see react_native_post_install in
@@ -26,13 +38,10 @@
  *
  * Fix: in the single Podfile post_install hook, set both explicit-module
  * settings to NO on every Pods target, the Pods project, and the app project
- * and its targets. Implicit modules stay enabled. No glog module-map rewrite
- * and no DEFINES_MODULE change: once explicit PCM generation is off, glog's
- * include-inside-namespace compiles the way React Native 0.81 expects. Other
- * from-source pods (Folly, boost, DoubleConversion, fast_float) and the app's
- * Swift pods (Reanimated, Worklets, NitroIap) do not have a separate
- * SwiftExplicitDependencyGeneratePcm failure; they inherit the same switch.
- * fmt's consteval patch stays.
+ * and its targets, and rewrite the generated glog umbrella module map.
+ * A missing module map is left untouched. So is a framework module map, and
+ * a map that does not use the CocoaPods `module * { export * }` umbrella
+ * (including React Native 0.84's textual map). fmt's consteval patch stays.
  *
  * CocoaPods does not allow multiple post_install hooks. The snippet is
  * injected into the existing hook when one is present. Injection is
@@ -103,6 +112,37 @@ const FMT_XCODE26_SNIPPET = `  ${FMT_XCODE26_MARKER}
       end
     end
     user_project.save
+  end
+
+  # CocoaPods writes the real glog.modulemap under Target Support Files and
+  # symlinks Headers/Public/glog/glog.modulemap at it. The wildcard submodule
+  # line (module * { export * }) turns glog/log_severity.h and
+  # glog/vlog_is_on.h into submodules. Exclude them so the namespaced includes
+  # stay textual, matching the React Native 0.84 module map, and keep
+  # DEFINES_MODULE = YES. Rewrite each real file once. A missing map, a
+  # framework module, or a map without the generated umbrella wildcard is
+  # left untouched.
+  glog_modulemap_seen = {}
+  [
+    File.join(installer.sandbox.root.to_s, 'Target Support Files', 'glog', 'glog.modulemap'),
+    File.join(installer.sandbox.root.to_s, 'Headers', 'Public', 'glog', 'glog.modulemap'),
+  ].each do |glog_modulemap|
+    next unless File.exist?(glog_modulemap)
+    real_glog_modulemap = File.realpath(glog_modulemap)
+    next if glog_modulemap_seen[real_glog_modulemap]
+    glog_modulemap_seen[real_glog_modulemap] = true
+    glog_modulemap_contents = File.read(real_glog_modulemap)
+    next unless glog_modulemap_contents.include?('umbrella header "glog-umbrella.h"')
+    next unless glog_modulemap_contents.include?('module * { export * }')
+    next if glog_modulemap_contents.include?('framework module')
+    File.write(real_glog_modulemap, <<~MODULEMAP)
+      module glog {
+        umbrella header "glog-umbrella.h"
+        exclude header "glog/log_severity.h"
+        exclude header "glog/vlog_is_on.h"
+        export *
+      }
+      MODULEMAP
   end
 
   # Patch fmt 11.0.2 for Xcode 26.4+ consteval failure:
