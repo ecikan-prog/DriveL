@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { useAuthContext } from "@/lib/auth-context";
@@ -41,7 +42,12 @@ const COLORS = {
 
 export default function PinLoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, logout } = useAuthContext();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === "ios" ? 59 : Platform.OS === "android" ? 28 : 16
+  );
 
   const inputRef = useRef<TextInput>(null);
 
@@ -160,7 +166,12 @@ export default function PinLoginScreen() {
 
   return (
     <ScreenContainer
-      edges={["top", "bottom", "left", "right"]}
+      edges={["bottom", "left", "right"]}
+      style={{
+        flex: 1,
+        backgroundColor: COLORS.blue,
+        paddingTop: topInset,
+      }}
       containerClassName="bg-[#3658D8]"
       safeAreaClassName="bg-[#3658D8]"
     >
@@ -368,8 +379,8 @@ const styles = StyleSheet.create({
   header: {
     alignItems: "center",
     paddingHorizontal: 24,
-    paddingTop: 30,
-    paddingBottom: 32,
+    paddingTop: 16,
+    paddingBottom: 28,
   },
 
   lockContainer: {

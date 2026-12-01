@@ -146,7 +146,7 @@ export default function MoreScreen() {
   if (!user) return null;
 
   return (
-    <ScreenContainer edges={["top", "left", "right"]} containerClassName="bg-[#003366]" safeAreaClassName="bg-[#003366]">
+    <ScreenContainer edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: "#003366" }} containerClassName="bg-[#003366]" safeAreaClassName="bg-[#003366]">
       {/* Header */}
       <View style={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 }}>
         <Text style={{ color: "#FFFFFF", fontSize: 22, fontWeight: "800" }}>More</Text>

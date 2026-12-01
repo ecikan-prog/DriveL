@@ -42,7 +42,7 @@ const DAILY_WORK_LIMIT_SECONDS = 13 * 60 * 60;
 function CountdownRing({
   remainingSeconds,
   totalSeconds,
-  size = 220,
+  size = 200,
   strokeWidth = 12,
   mode = "driving",
   context = "shift",
@@ -152,17 +152,31 @@ function CountdownRing({
           justifyContent: "center",
           zIndex: 10,
           elevation: 10,
+          paddingHorizontal: strokeWidth + 20,
         }}
       >
-        <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 11, fontWeight: "600", letterSpacing: 1.5, textTransform: "uppercase" }}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={{
+            width: Math.max(96, size - strokeWidth * 2 - 64),
+            textAlign: "center",
+            color: "rgba(255,255,255,0.7)",
+            fontSize: 10,
+            fontWeight: "600",
+            letterSpacing: 0.4,
+            textTransform: "uppercase",
+          }}
+        >
           {topLabel}
         </Text>
         <Text
           style={{
             color: "#FFFFFF",
-            fontSize: 48,
+            fontSize: 40,
             fontWeight: "800",
-            marginVertical: 6,
+            marginVertical: 2,
             fontVariant: ["tabular-nums"],
             textShadowColor: "rgba(0,0,0,0.35)",
             textShadowOffset: { width: 0, height: 2 },
@@ -171,7 +185,20 @@ function CountdownRing({
         >
           {timeDisplay}
         </Text>
-        <Text style={{ color: "rgba(255,255,255,0.7)", fontSize: 11, fontWeight: "600", letterSpacing: 1.5, textTransform: "uppercase" }}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={{
+            width: Math.max(96, size - strokeWidth * 2 - 64),
+            textAlign: "center",
+            color: "rgba(255,255,255,0.7)",
+            fontSize: 10,
+            fontWeight: "600",
+            letterSpacing: 0.4,
+            textTransform: "uppercase",
+          }}
+        >
           {bottomLabel}
         </Text>
       </View>
@@ -201,12 +228,12 @@ function StatCard({
   const textColor = percent >= 90 ? "#EF4444" : "#0D1B2A";
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#FFFFFF", borderRadius: 16, padding: 12, marginHorizontal: 4, borderWidth: 1, borderColor: "#E8EEF8", alignItems: "center" }}>
+    <View style={{ flex: 1, backgroundColor: "#FFFFFF", borderRadius: 16, paddingVertical: 8, paddingHorizontal: 10, marginHorizontal: 4, borderWidth: 1, borderColor: "#E8EEF8", alignItems: "center" }}>
       <Text style={{ fontSize: 16, marginBottom: 4 }}>{icon}</Text>
       <Text style={{ fontSize: 9, fontWeight: "700", color: "#6B7A99", letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 4 }}>
         {label}
       </Text>
-      <Text style={{ fontSize: 28, fontWeight: "800", color: textColor, fontVariant: ["tabular-nums"] }}>
+      <Text style={{ fontSize: 24, fontWeight: "800", color: textColor, fontVariant: ["tabular-nums"] }}>
         {value}
       </Text>
       <Text style={{ fontSize: 11, color: "#6B7A99", marginBottom: 6 }}>{unit}</Text>
@@ -547,7 +574,7 @@ const drivingLimitSeconds =
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
-        <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <View style={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             {/* D Logo */}
             <Image
@@ -574,7 +601,7 @@ const drivingLimitSeconds =
         </View>
 
         {/* Dark section - Status + Countdown */}
-        <View style={{ paddingHorizontal: 20, paddingBottom: 24 }}>
+        <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
           {/* NZTA Warnings */}
           {visibleWarnings.length > 0 && (
             <View style={{ marginBottom: 12 }}>
@@ -592,11 +619,11 @@ const drivingLimitSeconds =
           )}
 
           {/* Current Status Card */}
-          <View style={{ backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 20, padding: 20, alignItems: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" }}>
+          <View style={{ backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 20, padding: 14, alignItems: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" }}>
             <Text style={{ color: "rgba(255,255,255,0.6)", fontSize: 10, fontWeight: "700", letterSpacing: 2, marginBottom: 8 }}>
               CURRENT STATUS
             </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 20 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 }}>
               <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: statusColor }} />
               <Text style={{ color: statusColor, fontSize: 20, fontWeight: "800", letterSpacing: 1 }}>
                 {statusText}
@@ -614,7 +641,7 @@ const drivingLimitSeconds =
                   <CountdownRing
                     remainingSeconds={remainingDrivingSeconds}
                     totalSeconds={drivingLimitSeconds}
-                    size={Platform.OS === "web" ? 200 : 220}
+                    size={Platform.OS === "web" ? 184 : 200}
                     strokeWidth={12}
                     mode="break_complete"
                   />
@@ -622,7 +649,7 @@ const drivingLimitSeconds =
                   <CountdownRing
                     remainingSeconds={BREAK_DURATION_SECONDS - breakSeconds}
                     totalSeconds={BREAK_DURATION_SECONDS}
-                    size={Platform.OS === "web" ? 200 : 220}
+                    size={Platform.OS === "web" ? 184 : 200}
                     strokeWidth={12}
                     mode="break"
                   />
@@ -633,7 +660,7 @@ const drivingLimitSeconds =
                 <CountdownRing
                   remainingSeconds={remainingDrivingSeconds}
                   totalSeconds={drivingLimitSeconds}
-                  size={Platform.OS === "web" ? 200 : 220}
+                  size={Platform.OS === "web" ? 184 : 200}
                   strokeWidth={12}
                   mode="driving"
                 />
@@ -643,7 +670,7 @@ const drivingLimitSeconds =
               <CountdownRing
                 remainingSeconds={restRemainingSeconds}
                 totalSeconds={REST_REQUIRED_SECONDS}
-                size={Platform.OS === "web" ? 200 : 220}
+                size={Platform.OS === "web" ? 184 : 200}
                 strokeWidth={12}
                 mode="break"
                 context="rest"
@@ -653,7 +680,7 @@ const drivingLimitSeconds =
               <CountdownRing
                 remainingSeconds={0}
                 totalSeconds={REST_REQUIRED_SECONDS}
-                size={Platform.OS === "web" ? 200 : 220}
+                size={Platform.OS === "web" ? 184 : 200}
                 strokeWidth={12}
                 mode="break_complete"
                 context="rest"
@@ -663,7 +690,7 @@ const drivingLimitSeconds =
               <CountdownRing
                 remainingSeconds={drivingLimitSeconds}
                 totalSeconds={drivingLimitSeconds}
-                size={Platform.OS === "web" ? 200 : 220}
+                size={Platform.OS === "web" ? 184 : 200}
                 strokeWidth={12}
                 mode="driving"
               />
@@ -671,7 +698,7 @@ const drivingLimitSeconds =
 
             {/* Shift Started */}
             {isShiftActive && activeShift && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 16 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8 }}>
                 <MaterialIcons name="access-time" size={16} color="#22C55E" />
                 <View>
                   <Text style={{ color: "rgba(255,255,255,0.5)", fontSize: 10, fontWeight: "600", letterSpacing: 1 }}>
@@ -718,7 +745,7 @@ const drivingLimitSeconds =
         </View>
 
         {/* White section - Stats + Actions */}
-        <View style={{ flex: 1, backgroundColor: "#F0F4FF", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 32 }}>
+        <View style={{ flex: 1, backgroundColor: "#F0F4FF", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
           {/* Shift Summary after ending */}
           {lastLogSummary && !isShiftActive && (
             <View style={{ backgroundColor: "#F0FDF4", borderWidth: 1, borderColor: "#BBF7D0", borderRadius: 16, padding: 16, marginBottom: 16 }}>
@@ -741,7 +768,7 @@ const drivingLimitSeconds =
           )}
 
           {/* Stats Row */}
-          <View style={{ flexDirection: "row", marginBottom: 16, marginHorizontal: -4 }}>
+          <View style={{ flexDirection: "row", marginBottom: 10, marginHorizontal: -4 }}>
             <StatCard
               icon="⏱"
               label="TODAY WORK"
