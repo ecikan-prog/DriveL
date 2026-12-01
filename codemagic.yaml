@@ -265,13 +265,16 @@ workflows:
           fi
           echo "Using workspace: $WORKSPACE"
           echo "Using scheme: $SCHEME"
-          # Command-line settings override the Xcode 27.2 default and any
-          # target xcconfig. The Podfile post_install applies the same Swift
-          # flag, plus CLANG_ENABLE_EXPLICIT_MODULES=NO, for EAS and local builds.
+          # xcode-project build-ipa forwards archive build settings with
+          # --archive-xcargs. A custom value replaces the tool default
+          # COMPILER_INDEX_STORE_ENABLE=NO, so keep that setting. Command-line
+          # settings override the Xcode 27.2 default and any target xcconfig.
+          # The Podfile post_install applies the same Swift flag, plus
+          # CLANG_ENABLE_EXPLICIT_MODULES=NO, for EAS and local builds.
           xcode-project build-ipa \
             --workspace "$WORKSPACE" \
             --scheme "$SCHEME" \
-            --xcargs="SWIFT_ENABLE_EXPLICIT_MODULES=NO"
+            --archive-xcargs="COMPILER_INDEX_STORE_ENABLE=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO"
 
     artifacts:
       - DriveLegal/build/ios/ipa/*.ipa
