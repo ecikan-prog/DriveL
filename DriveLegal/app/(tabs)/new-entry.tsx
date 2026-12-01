@@ -161,6 +161,7 @@ export default function NewEntryScreen() {
   return (
 <ScreenContainer
   edges={["top", "left", "right"]}
+  style={{ flex: 1, backgroundColor: "#003366" }}
   containerClassName="bg-[#003366]"
   safeAreaClassName="bg-[#003366]"
 >

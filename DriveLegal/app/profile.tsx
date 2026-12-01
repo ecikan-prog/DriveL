@@ -37,6 +37,7 @@ import {
   type IAPProduct,
   IAP_PRODUCT_IDS,
 } from "@/lib/iap";
+import { formatLicenceExpiry } from "@/lib/date-format";
 import {
   formatHoursMinutes,
   getAllLogs,
@@ -354,6 +355,9 @@ export default function ProfileScreen() {
     setSubscriptionState(shiftSubscriptionState);
     if (shiftSubscriptionState) {
       setSubscriptionStatusLoading(false);
+      if (shiftSubscriptionState.status === "active") {
+        setSubscriptionVerificationPending(false);
+      }
     }
   }, [shiftSubscriptionState]);
 
@@ -950,17 +954,7 @@ export default function ProfileScreen() {
 
                 <InfoRow
                   label="Licence Expiry"
-                  value={
-                    (user as any)?.licenceExpiry
-                      ? new Date(
-                          `${(user as any).licenceExpiry}T00:00:00`,
-                        ).toLocaleDateString("en-NZ", {
-                          day: "2-digit",
-                          month: "2-digit",
-                          year: "numeric",
-                        })
-                      : "—"
-                  }
+                  value={formatLicenceExpiry((user as any)?.licenceExpiry)}
                   icon="📅"
                 />
                 <InfoRow

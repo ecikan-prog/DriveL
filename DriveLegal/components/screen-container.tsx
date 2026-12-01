@@ -18,6 +18,13 @@ export function ScreenContainer({
   safeAreaClassName,
 }: ScreenContainerProps) {
   const insets = useSafeAreaInsets();
+  const flatStyle = (StyleSheet.flatten(style) ?? {}) as {
+    backgroundColor?: string;
+  };
+  const backgroundColor =
+    typeof flatStyle.backgroundColor === "string"
+      ? flatStyle.backgroundColor
+      : undefined;
 
   const paddingStyle = {
     paddingTop: edges.includes("top") ? insets.top : 0,
@@ -27,8 +34,19 @@ export function ScreenContainer({
   };
 
   return (
-    <View style={styles.container} className={containerClassName}>
-      <View style={[{ flex: 1 }, paddingStyle, style]} className={safeAreaClassName}>
+    <View
+      style={[styles.container, backgroundColor ? { backgroundColor } : null]}
+      className={containerClassName}
+    >
+      <View
+        style={[
+          { flex: 1 },
+          backgroundColor ? { backgroundColor } : null,
+          paddingStyle,
+          style,
+        ]}
+        className={safeAreaClassName}
+      >
         {children}
       </View>
     </View>

@@ -1,9 +1,12 @@
 import type { Express, Request, Response } from "express";
 import { storagePut } from "./storage";
 import XlsxPopulate from "xlsx-populate";
-import PDFDocument from "pdfkit";
-import fs from "node:fs";
-import path from "node:path";
+
+import { formatHoursMinutes } from "../lib/duration-format";
+import {
+  buildLogbookCsv,
+  buildLogbookPdf,
+} from "./logbook-report";
 
 /**
  * DRIVE LEGAL EXPORT ROUTES
@@ -95,19 +98,6 @@ function formatTime(value: unknown): string {
   });
 }
 
-function formatHoursMinutes(seconds: unknown): string {
-  const totalSeconds = Math.max(0, parseNumber(seconds));
-  const totalMinutes = Math.round(totalSeconds / 60);
-
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-
-  if (hours === 0) {
-    return `${minutes}m`;
-  }
-
-  return `${hours}h ${minutes}m`;
-}
 function formatDriverType(value: unknown): string {
   switch (value) {
     case "small_passenger":
@@ -132,23 +122,6 @@ function getReportingPeriod(logs: NormalizedLog[]): string {
   return first === last ? first : `${first} – ${last}`;
 }
 
-/** Short codes for narrow PDF table column. */
-function abbrevDriverType(longForm: string): string {
-  switch (longForm) {
-    case "Small Passenger": return "SPS";
-    case "Goods Vehicle":   return "Goods";
-    case "Large Passenger": return "Lge Pass";
-    case "Vehicle Recovery": return "Recovery";
-    default: return longForm || "—";
-  }
-}
-const REPORT_SLOGAN =
-  "Stay compliant. Drive with confidence.";
-
-const LOGO_PATH = path.resolve(
-  process.cwd(),
-  "assets/images/icon.png"
-);
 function normalizeLog(log: ExportLog): NormalizedLog {
   const startRaw = log.startTime ?? log.start_time ?? "";
   const endRaw = log.endTime ?? log.end_time ?? "";
@@ -275,74 +248,14 @@ export function exportRouter(app: Express): void {
         if (!logs) {
           return;
         }
-        const {
-  driverName,
-  licenceNumber,
-  tclNumber,
-  vehicleRegistration,
-  vehicleRego,
-  vehicleType,
-  driverType,
-} = req.body ?? {};
 
-const generatedAt = new Date().toLocaleString("en-NZ", {
-  timeZone: "Pacific/Auckland",
-});
-        const metadataRows = [
-  ["Drive Legal Logbook Report"],
-  [REPORT_SLOGAN],
-  [],
-  ["Driver", safeText(driverName)],
-  ["Licence", safeText(licenceNumber)],
-  ["TCL number", safeText(tclNumber)],
-  ["Reporting period", getReportingPeriod(logs)],
-  ["Generated", generatedAt],
-  [],
-];
-
-const header = [
-          "Date",
-          "Driver Type",
-          "Vehicle",
-          "Vehicle Registration",
-          "Compliance",
-          "Compliance Reason",
-          "Start",
-          "End",
-          "Driving",
-          "Work",
-          "Breaks",
-          "Distance (km)",
-        ]
-          .map(escapeCsv)
-          .join(",");
-
-        const rows = logs.map((log) => {
-          return [
-            log.date,
-            log.driverType,
-            log.vehicleType,
-            log.vehicleRegistration,
-            log.complianceStatus,
-            log.complianceReason,
-            log.start,
-            log.end,
-            formatHoursMinutes(log.drivingSeconds),
-            formatHoursMinutes(log.workSeconds),
-            formatHoursMinutes(log.breakSeconds),
-            log.distanceKm.toFixed(1),
-          ]
-            .map(escapeCsv)
-            .join(",");
+        const csv = buildLogbookCsv({
+          logs: req.body?.logs,
+          driverName: req.body?.driverName,
+          licenceNumber: req.body?.licenceNumber,
+          tclNumber: req.body?.tclNumber,
+          tslNumber: req.body?.tslNumber,
         });
-
-        const metadataCsv = metadataRows
-  .map((row) => row.map(escapeCsv).join(","))
-  .join("\r\n");
-
-const csv =
-  `\uFEFF${metadataCsv}\r\n` +
-  `${[header, ...rows].join("\r\n")}`;
 
         const fileName = `exports/drive-legal-logbook-${Date.now()}.csv`;
 
@@ -386,299 +299,13 @@ const csv =
           return;
         }
 
-        const {
-          driverName,
-          licenceNumber,
-          tclNumber,
-          vehicleRegistration,
-          vehicleRego,
-          vehicleType,
-          driverType,
-        } = req.body ?? {};
-
-        const document = new PDFDocument({
-          size: "A4",
-          layout: "landscape",
-          margins: {
-            top: 40,
-            bottom: 40,
-            left: 40,
-            right: 40,
-          },
-          info: {
-            Title: "Drive Legal Logbook Report",
-            Author: driverName || "Drive Legal",
-            Subject: "Driver work-time and logbook report",
-            Creator: "Drive Legal",
-          },
+        const pdfBuffer = await buildLogbookPdf({
+          logs: req.body?.logs,
+          driverName: req.body?.driverName,
+          licenceNumber: req.body?.licenceNumber,
+          tclNumber: req.body?.tclNumber,
+          tslNumber: req.body?.tslNumber,
         });
-
-        const chunks: Buffer[] = [];
-
-        document.on(
-          "data",
-          (chunk: Buffer | Uint8Array) => {
-            chunks.push(Buffer.from(chunk));
-          }
-        );
-
-        const pdfComplete = new Promise<Buffer>(
-          (resolve, reject) => {
-            document.on("end", () => {
-              resolve(Buffer.concat(chunks));
-            });
-
-            document.on("error", reject);
-          }
-        );
-
-        const pageWidth =
-          document.page.width -
-          document.page.margins.left -
-          document.page.margins.right;
-
-       const columns = [
-         { label: "Date",        width: 60 },
-         { label: "Driver Type", width: 70 },
-         { label: "Vehicle",     width: 65 },
-         { label: "Rego",        width: 55 },
-         { label: "Status",      width: 52 },
-         { label: "Reason",      width: 110 },
-         { label: "Start",       width: 48 },
-         { label: "End",         width: 48 },
-         { label: "Driving",     width: 62 },
-         { label: "Work",        width: 62 },
-         { label: "Breaks",      width: 62 },
-         { label: "Distance",    width: 68 },
-        ];
-          const rowHeight = 24;
-        const tableLeft = document.page.margins.left;
-
-        const drawHeader = (): void => {
-          const headerTop = document.y;
-          const logoWidth = 95;
-          const logoHeight = 42;
-          document
-  .fillColor("#003366")
-  .font("Helvetica-Bold")
-  .fontSize(22)
-  .text(
-    "Drive Legal Logbook Report",
-    tableLeft,
-    headerTop,
-    {
-      width: pageWidth - logoWidth - 20,
-      align: "left",
-    }
-  );
-
-          document
-  .fillColor("#4A5568")
-  .font("Helvetica-Oblique")
-  .fontSize(10)
-  .text(
-    REPORT_SLOGAN,
-    tableLeft,
-    headerTop + 28,
-    {
-      width: pageWidth - logoWidth - 20,
-    }
-  );
-          if (fs.existsSync(LOGO_PATH)) {
-  document.image(
-    LOGO_PATH,
-    tableLeft + pageWidth - logoWidth,
-    headerTop,
-    {
-      fit: [logoWidth, logoHeight],
-      align: "right",
-    }
-  );
-} else {
-  console.warn(
-    `[PDF EXPORT] Logo not found: ${LOGO_PATH}`
-  );
-}
-
-document.y = headerTop + 55;
-
-          document
-            .fillColor("#4A5568")
-            .font("Helvetica")
-            .fontSize(10);
-
-          document.text(
-            `Driver: ${safeText(driverName)}`
-          );
-
-          document.text(
-            `Licence: ${safeText(licenceNumber)}`
-          );
-
-          document.text(
-            `TCL number: ${safeText(tclNumber)}`
-          );
-
-          document.text(
-            `Reporting period: ${getReportingPeriod(logs)}`
-          );
-
-          document.text(
-            `Generated: ${new Date().toLocaleString(
-              "en-NZ",
-              {
-                timeZone: "Pacific/Auckland",
-              }
-            )}`
-          );
-
-          document.moveDown(0.8);
-        };
-
-        const drawTableHeader = (): void => {
-          const y = document.y;
-
-          document
-            .rect(tableLeft, y, pageWidth, rowHeight)
-            .fill("#003366");
-
-          let x = tableLeft;
-
-          document
-            .fillColor("#FFFFFF")
-            .font("Helvetica-Bold")
-            .fontSize(9);
-
-          columns.forEach((column) => {
-            document.text(
-              column.label,
-              x + 5,
-              y + 7,
-              {
-                width: column.width - 10,
-                align: "left",
-              }
-            );
-
-            x += column.width;
-          });
-
-          document.y = y + rowHeight;
-        };
-
-        const drawRow = (
-          values: string[],
-          rowIndex: number
-        ): void => {
-          if (
-            document.y + rowHeight >
-            document.page.height -
-              document.page.margins.bottom
-          ) {
-            document.addPage();
-            drawHeader();
-            drawTableHeader();
-          }
-
-          const y = document.y;
-
-          if (rowIndex % 2 === 1) {
-            document
-              .rect(tableLeft, y, pageWidth, rowHeight)
-              .fill("#F3F6FA");
-          }
-
-          document
-            .rect(tableLeft, y, pageWidth, rowHeight)
-            .lineWidth(0.5)
-            .strokeColor("#CBD5E1")
-            .stroke();
-
-          let x = tableLeft;
-
-          document
-            .fillColor("#1F2937")
-            .font("Helvetica")
-            .fontSize(8.5);
-
-          values.forEach((value, columnIndex) => {
-            const width =
-              columns[columnIndex]?.width ?? 90;
-
-            document.text(
-              value,
-              x + 5,
-              y + 7,
-              {
-                width: width - 10,
-                height: rowHeight - 8,
-                ellipsis: true,
-              }
-            );
-
-            if (columnIndex < values.length - 1) {
-              document
-                .moveTo(x + width, y)
-                .lineTo(
-                  x + width,
-                  y + rowHeight
-                )
-                .strokeColor("#CBD5E1")
-                .lineWidth(0.5)
-                .stroke();
-            }
-
-            x += width;
-          });
-
-          document.y = y + rowHeight;
-        };
-
-        drawHeader();
-        drawTableHeader();
-
-        logs.forEach((log, index) => {
-          drawRow(
-            [
-              safeText(log.date),
-              abbrevDriverType(log.driverType),
-              safeText(log.vehicleType),
-              safeText(log.vehicleRegistration),
-              safeText(log.complianceStatus),
-              safeText(log.complianceReason),
-              safeText(log.start),
-              safeText(log.end),
-              formatHoursMinutes(
-                log.drivingSeconds
-              ),
-              formatHoursMinutes(
-                log.workSeconds
-              ),
-              formatHoursMinutes(
-                log.breakSeconds
-              ),
-              `${log.distanceKm.toFixed(1)} km`,
-            ],
-            index
-          );
-        });
-
-        document.moveDown(1);
-
-        document
-          .fillColor("#64748B")
-          .font("Helvetica")
-          .fontSize(8)
-          .text(
-            "This report was generated from Drive Legal electronic logbook records.",
-            {
-              align: "left",
-            }
-          );
-
-        document.end();
-
-        const pdfBuffer = await pdfComplete;
 
         const fileName = `exports/drive-legal-report-${Date.now()}.pdf`;
 
@@ -772,8 +399,8 @@ document.y = headerTop + 55;
           .merged(true)
           .value(licenceNumber || "");
 
-        // Row 3: TCL number | Reporting period
-        sheet.cell("A3").value("TCL number");
+        // Row 3: TSL number | Reporting period
+        sheet.cell("A3").value("TSL number");
         sheet
           .range("B3:C3")
           .merged(true)
