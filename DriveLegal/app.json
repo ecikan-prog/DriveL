@@ -24,7 +24,7 @@
       }
     },
     "android": {
-      "versionCode": 127,
+      "versionCode": 128,
       "adaptiveIcon": {
         "backgroundColor": "#1264F3",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -40,6 +40,10 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.drivelegal.app",
       "permissions": ["POST_NOTIFICATIONS", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"],
+      "blockedPermissions": [
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE"
+      ],
       "intentFilters": [
         {
           "action": "VIEW",
