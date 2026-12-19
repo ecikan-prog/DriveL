@@ -38,6 +38,7 @@ import {
   type IAPProduct,
   IAP_PRODUCT_IDS,
 } from "@/lib/iap";
+import { getStoreDisplayName, isNativeStorePlatform } from "@/lib/store-copy";
 import { formatLicenceExpiry } from "@/lib/date-format";
 import {
   formatHoursMinutes,
@@ -419,7 +420,7 @@ export default function ProfileScreen() {
         } else {
           let hasDeviceEntitlement = false;
 
-          if (Platform.OS === "ios") {
+          if (isNativeStorePlatform()) {
             try {
               const entitlement = await checkCurrentEntitlement();
               hasDeviceEntitlement = hasMatchingActiveEntitlement({
@@ -446,7 +447,7 @@ export default function ProfileScreen() {
 
         let hasDeviceEntitlement = false;
 
-        if (Platform.OS === "ios") {
+        if (isNativeStorePlatform()) {
           try {
             const entitlement = await checkCurrentEntitlement();
             hasDeviceEntitlement = hasMatchingActiveEntitlement({
@@ -492,7 +493,7 @@ export default function ProfileScreen() {
   useEffect(() => {
     let isMounted = true;
 
-    if (Platform.OS !== "ios") {
+    if (!isNativeStorePlatform()) {
       setSubscriptionProducts([]);
       return;
     }
@@ -776,7 +777,7 @@ export default function ProfileScreen() {
                   <>
                     <Text style={styles.trialLabel}>Checking your subscription…</Text>
                     <Text style={styles.trialSubtext}>
-                      We’re confirming your App Store status.
+                      We’re confirming your {getStoreDisplayName()} status.
                     </Text>
                   </>
                 )}
@@ -791,7 +792,9 @@ export default function ProfileScreen() {
                   {activeSubscriptionSummary.planLabel ?? activePlanLabel}
                 </Text>
                 <Text style={styles.trialSubtext}>
-                  Your Apple subscription is active.
+                  {Platform.OS === "android"
+                    ? "Your Google Play subscription is active."
+                    : "Your Apple subscription is active."}
                 </Text>
                 <View style={styles.activeSubscriptionMeta}>
                   <Text style={styles.activeSubscriptionMetaLine}>

@@ -82,6 +82,7 @@ export async function syncDriverSubscriptionRecord(
     requestedPlan?: SubscriptionPlan | null;
     requestedSubscriptionId?: string | null;
     requestedCurrentPeriodEnd?: string | null;
+    requestedStore?: "apple" | "google" | null;
   },
   deps?: {
     queryFn?: QueryFn;
@@ -99,8 +100,17 @@ export async function syncDriverSubscriptionRecord(
   | { success: false; error: string }
 > {
   const queryFn = deps?.queryFn ?? query;
+  const isGooglePlay = params.requestedStore === "google";
   const validateSubscription =
-    deps?.validateSubscription ?? validateSubscriptionWithApple;
+    deps?.validateSubscription ??
+    (isGooglePlay
+      ? async (purchaseToken: string) => {
+          const { validateSubscriptionWithGooglePlay } = await import(
+            "./google-play-subscriptions"
+          );
+          return validateSubscriptionWithGooglePlay(purchaseToken);
+        }
+      : validateSubscriptionWithApple);
 
   let persistedState: ValidatedSubscriptionState;
 
@@ -110,19 +120,26 @@ export async function syncDriverSubscriptionRecord(
     if (!originalTransactionId) {
       return {
         success: false,
-        error:
-          "Drive Legal could not verify this App Store subscription because the original transaction ID was missing.",
+        error: isGooglePlay
+          ? "Drive Legal could not verify this Google Play subscription because the purchase token was missing."
+          : "Drive Legal could not verify this App Store subscription because the original transaction ID was missing.",
       };
     }
 
     try {
       persistedState = await validateSubscription(originalTransactionId);
     } catch (error) {
-      console.error("[AppleSubscription] Validation failed:", error);
+      console.error(
+        isGooglePlay
+          ? "[GooglePlaySubscription] Validation failed:"
+          : "[AppleSubscription] Validation failed:",
+        error,
+      );
       return {
         success: false,
-        error:
-          "Drive Legal could not verify your App Store subscription with Apple right now. Please try Restore Purchases again shortly.",
+        error: isGooglePlay
+          ? "Drive Legal could not verify your Google Play subscription with Google right now. Please try Restore Purchases again shortly."
+          : "Drive Legal could not verify your App Store subscription with Apple right now. Please try Restore Purchases again shortly.",
       };
     }
   } else {

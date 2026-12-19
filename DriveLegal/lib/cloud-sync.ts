@@ -479,6 +479,7 @@ export async function syncSubscriptionToCloud(params: {
   subscriptionId?: string | null;
   currentPeriodEnd?: string | null;
   appAccountToken?: string | null;
+  store?: "apple" | "google" | null;
 }): Promise<{
   success: boolean;
   error?: string;
