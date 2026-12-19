@@ -7,6 +7,7 @@ import {
 } from "react-native";
 
 import type { DailyLog } from "@/lib/logbook-storage";
+import { formatHoursMinutes } from "@/lib/duration-format";
 
 type ActivityGridProps = {
   logs: DailyLog[];
@@ -50,22 +51,6 @@ function formatDayLabel(dateKey: string): string {
     weekday: "short",
     day: "numeric",
   });
-}
-
-function formatDuration(seconds: number): string {
-  const safeSeconds = Math.max(0, seconds || 0);
-  const hours = Math.floor(safeSeconds / 3600);
-  const minutes = Math.floor((safeSeconds % 3600) / 60);
-
-  if (hours === 0) {
-    return `${minutes}m`;
-  }
-
-  if (minutes === 0) {
-    return `${hours}h`;
-  }
-
-  return `${hours}h ${minutes}m`;
 }
 
 export function ActivityGrid({
@@ -218,17 +203,17 @@ export function ActivityGrid({
             </View>
 
             <Text style={styles.durationText}>
-              {formatDuration(day.drivingSeconds)}
+              {formatHoursMinutes(day.drivingSeconds)}
             </Text>
 
             {!compact && (
               <>
                 <Text style={styles.detailText}>
-                  Work: {formatDuration(day.workSeconds)}
+                  Work: {formatHoursMinutes(day.workSeconds)}
                 </Text>
 
                 <Text style={styles.detailText}>
-                  Breaks: {formatDuration(day.breakSeconds)}
+                  Breaks: {formatHoursMinutes(day.breakSeconds)}
                 </Text>
 
                 <Text style={styles.shiftText}>
@@ -252,7 +237,7 @@ const styles = StyleSheet.create({
   },
 
   dayCard: {
-    width: 126,
+    width: 156,
     minHeight: 220,
     marginRight: 10,
     padding: 12,
@@ -263,7 +248,7 @@ const styles = StyleSheet.create({
   },
 
   dayCardCompact: {
-    width: 104,
+    width: 140,
     minHeight: 166,
     padding: 10,
   },
@@ -280,7 +265,8 @@ const styles = StyleSheet.create({
     height: 104,
     flexDirection: "row",
     alignItems: "flex-end",
-    justifyContent: "space-around",
+    justifyContent: "space-between",
+    gap: 8,
     marginBottom: 8,
   },
 
@@ -289,7 +275,9 @@ const styles = StyleSheet.create({
   },
 
   barColumn: {
+    flex: 1,
     alignItems: "center",
+    minWidth: 36,
   },
 
   barTrack: {
@@ -320,10 +308,12 @@ const styles = StyleSheet.create({
   },
 
   barLabel: {
-    marginTop: 4,
+    marginTop: 6,
+    width: "100%",
     color: "#6B7A99",
-    fontSize: 8,
-    fontWeight: "600",
+    fontSize: 10,
+    fontWeight: "700",
+    textAlign: "center",
   },
 
   durationText: {

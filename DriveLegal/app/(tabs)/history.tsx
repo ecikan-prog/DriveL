@@ -231,6 +231,7 @@ export default function HistoryScreen() {
         logs: getFilteredLogs(),
         driverName: user.name ?? "Driver",
         licenceNumber: user.licenceNumber,
+        tclNumber: user.tslNumber ?? "",
         vehicleRegistration: user.vehicleRegistration,
         vehicleType: user.vehicleType,
         driverType: user.driverType,

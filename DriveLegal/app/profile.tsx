@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenContainer } from "@/components/screen-container";
 import { restoreDriverSessionCloud, syncProfileToCloud } from "@/lib/cloud-sync";
 import { useAuthContext } from "@/lib/auth-context";
@@ -37,6 +38,8 @@ import {
   type IAPProduct,
   IAP_PRODUCT_IDS,
 } from "@/lib/iap";
+import { getStoreDisplayName, isNativeStorePlatform } from "@/lib/store-copy";
+import { formatLicenceExpiry } from "@/lib/date-format";
 import {
   formatHoursMinutes,
   getAllLogs,
@@ -125,6 +128,12 @@ function SelectionModal({
   onSelect,
   onClose,
 }: SelectionModalProps) {
+  const insets = useSafeAreaInsets();
+  const androidSheetPadding =
+    Platform.OS === "android"
+      ? { paddingBottom: 16 + Math.max(insets.bottom, 24) }
+      : null;
+
   return (
     <Modal
       visible={visible}
@@ -139,7 +148,7 @@ function SelectionModal({
           activeOpacity={1}
           onPress={onClose}
         />
-        <View style={styles.modalSheet}>
+        <View style={[styles.modalSheet, androidSheetPadding]}>
           <View style={styles.modalHandle} />
           <Text style={styles.modalTitle}>{title}</Text>
           {description ? (
@@ -354,6 +363,9 @@ export default function ProfileScreen() {
     setSubscriptionState(shiftSubscriptionState);
     if (shiftSubscriptionState) {
       setSubscriptionStatusLoading(false);
+      if (shiftSubscriptionState.status === "active") {
+        setSubscriptionVerificationPending(false);
+      }
     }
   }, [shiftSubscriptionState]);
 
@@ -408,7 +420,7 @@ export default function ProfileScreen() {
         } else {
           let hasDeviceEntitlement = false;
 
-          if (Platform.OS === "ios") {
+          if (isNativeStorePlatform()) {
             try {
               const entitlement = await checkCurrentEntitlement();
               hasDeviceEntitlement = hasMatchingActiveEntitlement({
@@ -435,7 +447,7 @@ export default function ProfileScreen() {
 
         let hasDeviceEntitlement = false;
 
-        if (Platform.OS === "ios") {
+        if (isNativeStorePlatform()) {
           try {
             const entitlement = await checkCurrentEntitlement();
             hasDeviceEntitlement = hasMatchingActiveEntitlement({
@@ -481,7 +493,7 @@ export default function ProfileScreen() {
   useEffect(() => {
     let isMounted = true;
 
-    if (Platform.OS !== "ios") {
+    if (!isNativeStorePlatform()) {
       setSubscriptionProducts([]);
       return;
     }
@@ -765,7 +777,7 @@ export default function ProfileScreen() {
                   <>
                     <Text style={styles.trialLabel}>Checking your subscription…</Text>
                     <Text style={styles.trialSubtext}>
-                      We’re confirming your App Store status.
+                      We’re confirming your {getStoreDisplayName()} status.
                     </Text>
                   </>
                 )}
@@ -780,7 +792,9 @@ export default function ProfileScreen() {
                   {activeSubscriptionSummary.planLabel ?? activePlanLabel}
                 </Text>
                 <Text style={styles.trialSubtext}>
-                  Your Apple subscription is active.
+                  {Platform.OS === "android"
+                    ? "Your Google Play subscription is active."
+                    : "Your Apple subscription is active."}
                 </Text>
                 <View style={styles.activeSubscriptionMeta}>
                   <Text style={styles.activeSubscriptionMetaLine}>
@@ -950,17 +964,7 @@ export default function ProfileScreen() {
 
                 <InfoRow
                   label="Licence Expiry"
-                  value={
-                    (user as any)?.licenceExpiry
-                      ? new Date(
-                          `${(user as any).licenceExpiry}T00:00:00`,
-                        ).toLocaleDateString("en-NZ", {
-                          day: "2-digit",
-                          month: "2-digit",
-                          year: "numeric",
-                        })
-                      : "—"
-                  }
+                  value={formatLicenceExpiry((user as any)?.licenceExpiry)}
                   icon="📅"
                 />
                 <InfoRow

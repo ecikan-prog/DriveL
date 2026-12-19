@@ -2,12 +2,12 @@
  * Paywall Screen — shown when the 21-day trial expires or when the user
  * navigates to subscription management.
  *
- * Purchase flow (iOS production):
- *   1. Load product metadata from the App Store (real prices, trial info).
+ * Purchase flow (iOS and Android production):
+ *   1. Load product metadata from the App Store or Google Play.
  *   2. User selects Monthly or Annual plan.
- *   3. "Subscribe Now" calls purchasePlan() which triggers Apple's native
- *      payment sheet via StoreKit (react-native-iap).
- *   4. The resulting Apple transaction must match the authenticated
+ *   3. "Subscribe Now" calls purchasePlan() which triggers the native
+ *      StoreKit or Google Play Billing sheet (react-native-iap).
+ *   4. The resulting store transaction must match the authenticated
  *      Drive Legal account before the server and local cache are updated.
  *   5. Paywall closes only after account sync succeeds.
  *
@@ -27,7 +27,7 @@ import {
   Linking,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { IapIosSk2 } from "react-native-iap";
+import { showManageSubscriptionsIOS } from "react-native-iap";
 import { ScreenContainer } from "@/components/screen-container";
 import { useAuthContext } from "@/lib/auth-context";
 import { getAuthSession } from "@/lib/app-session";
@@ -54,6 +54,13 @@ import {
   type IAPProduct,
   type IAPPlan,
 } from "@/lib/iap";
+import {
+  getManageSubscriptionUrl,
+  getPaymentLegalCopy,
+  getPricingUnavailableMessage,
+  getStoreDisplayName,
+  isNativeStorePlatform,
+} from "@/lib/store-copy";
 
 type PlanOption = {
   id: IAPPlan;
@@ -99,7 +106,7 @@ export default function PaywallScreen() {
   const [purchasing, setPurchasing] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [products, setProducts] = useState<IAPProduct[]>([]);
-  const [productsLoading, setProductsLoading] = useState(Platform.OS === "ios");
+  const [productsLoading, setProductsLoading] = useState(isNativeStorePlatform());
   const [productsUnavailable, setProductsUnavailable] = useState(false);
   const [subscriptionState, setSubscriptionState] = useState<Awaited<
     ReturnType<typeof getSubscriptionState>
@@ -113,7 +120,7 @@ export default function PaywallScreen() {
     let isMounted = true;
 
     const loadProducts = async (): Promise<IAPProduct[]> => {
-      if (Platform.OS !== "ios") {
+      if (!isNativeStorePlatform()) {
         if (isMounted) {
           setProducts([]);
           setProductsLoading(false);
@@ -267,16 +274,6 @@ export default function PaywallScreen() {
     return `Save ${formatCurrencyFromMicros(savingsMicros, currencyCode)}`;
   }, [monthlyProduct, annualProduct]);
 
-  const selectedProduct =
-    selectedPlan === "monthly" ? monthlyProduct : annualProduct;
-
-  const canPurchase =
-    Platform.OS === "ios" &&
-    Boolean(user) &&
-    !productsLoading &&
-    !productsUnavailable &&
-    Boolean(selectedProduct);
-
   const trialDaysLeft = subscriptionState
     ? getTrialDaysLeft(subscriptionState)
     : 0;
@@ -294,6 +291,16 @@ export default function PaywallScreen() {
       annual: annualProduct,
     },
   });
+  const effectiveSelectedPlan =
+    isActive && subscriptionState?.plan ? subscriptionState.plan : selectedPlan;
+  const selectedProduct =
+    effectiveSelectedPlan === "monthly" ? monthlyProduct : annualProduct;
+  const canPurchase =
+    isNativeStorePlatform() &&
+    Boolean(user) &&
+    !productsLoading &&
+    !productsUnavailable &&
+    Boolean(selectedProduct);
 
   const displayPrice = (plan: PlanOption): string | null => {
     const product = plan.id === "monthly" ? monthlyProduct : annualProduct;
@@ -311,7 +318,7 @@ export default function PaywallScreen() {
   ) => {
     let hasDeviceEntitlement = false;
 
-    if (Platform.OS === "ios") {
+    if (isNativeStorePlatform()) {
       try {
         const entitlement = await checkCurrentEntitlement();
         hasDeviceEntitlement = hasMatchingActiveEntitlement({
@@ -388,10 +395,10 @@ export default function PaywallScreen() {
   const handleSubscribe = async () => {
     if (!user) return;
 
-    if (Platform.OS !== "ios") {
+    if (!isNativeStorePlatform()) {
       Alert.alert(
-        "iOS Only",
-        "Subscriptions are managed through the App Store on iOS devices.",
+        "Store Unavailable",
+        "Subscriptions are managed through the App Store on iOS and Google Play on Android.",
       );
       return;
     }
@@ -399,7 +406,9 @@ export default function PaywallScreen() {
     if (!selectedProduct) {
       Alert.alert(
         "Subscription Unavailable",
-        "We couldn't load the latest App Store pricing right now. Please try again in a moment.",
+        Platform.OS === "android"
+          ? "We couldn't load the latest Google Play pricing right now. Please try again in a moment."
+          : "We couldn't load the latest App Store pricing right now. Please try again in a moment.",
       );
       return;
     }
@@ -446,18 +455,23 @@ export default function PaywallScreen() {
           ),
           currentPeriodEnd,
           appAccountToken: result.appAccountToken,
+          store: result.store,
         });
 
         if (!serverResult.success) {
           throw new Error(
             serverResult.error ??
-              "Your App Store purchase completed, but Drive Legal could not confirm it for this account. Stay signed into this account and tap Restore Purchases, or contact support.",
+              (Platform.OS === "android"
+                ? "Your Google Play purchase completed, but Drive Legal could not confirm it for this account. Stay signed into this account and tap Restore Purchases, or contact support."
+                : "Your App Store purchase completed, but Drive Legal could not confirm it for this account. Stay signed into this account and tap Restore Purchases, or contact support."),
           );
         }
 
         if (serverResult.subscriptionStatus !== "active") {
           throw new Error(
-            "Apple did not confirm an active subscription for this Apple ID. Please open Manage Subscription to verify billing status or tap Restore Purchase again.",
+            Platform.OS === "android"
+              ? "Google Play did not confirm an active subscription for this Google Play account. Please open Manage Subscription to verify billing status or tap Restore Purchase again."
+              : "Apple did not confirm an active subscription for this Apple ID. Please open Manage Subscription to verify billing status or tap Restore Purchase again.",
           );
         }
 
@@ -518,10 +532,10 @@ export default function PaywallScreen() {
   const handleRestore = async () => {
     if (!user) return;
 
-    if (Platform.OS !== "ios") {
+    if (!isNativeStorePlatform()) {
       Alert.alert(
-        "iOS Only",
-        "Restore Purchase is only available on iOS devices.",
+        "Store Unavailable",
+        "Restore Purchase is available on iOS and Android devices.",
       );
       return;
     }
@@ -556,18 +570,23 @@ export default function PaywallScreen() {
           ),
           currentPeriodEnd: entitlement.expiryDate?.toISOString() ?? null,
           appAccountToken: entitlement.appAccountToken,
+          store: entitlement.store,
         });
 
         if (!serverResult.success) {
           throw new Error(
             serverResult.error ??
-              "Drive Legal could not confirm this Apple subscription for the authenticated account.",
+              (Platform.OS === "android"
+                ? "Drive Legal could not confirm this Google Play subscription for the authenticated account."
+                : "Drive Legal could not confirm this Apple subscription for the authenticated account."),
           );
         }
 
         if (serverResult.subscriptionStatus !== "active") {
           throw new Error(
-            "Apple did not confirm an active subscription for this Apple ID.",
+            Platform.OS === "android"
+              ? "Google Play did not confirm an active subscription for this Google Play account."
+              : "Apple did not confirm an active subscription for this Apple ID.",
           );
         }
 
@@ -605,7 +624,9 @@ export default function PaywallScreen() {
       } else {
         Alert.alert(
           "No Active Subscription",
-          "We couldn't find an active subscription on this Apple ID. If you believe this is an error, please contact support.",
+          Platform.OS === "android"
+            ? "We couldn't find an active subscription on this Google Play account. If you believe this is an error, please contact support."
+            : "We couldn't find an active subscription on this Apple ID. If you believe this is an error, please contact support.",
         );
       }
     } catch (error: any) {
@@ -619,11 +640,23 @@ export default function PaywallScreen() {
   };
 
   const handleManageSubscription = async () => {
+    if (Platform.OS === "android") {
+      try {
+        await Linking.openURL(getManageSubscriptionUrl());
+      } catch {
+        Alert.alert(
+          "Unable to Open",
+          "Please open your Google Play subscription settings from the Play Store.",
+        );
+      }
+      return;
+    }
+
     try {
-      await IapIosSk2.showManageSubscriptions();
+      await showManageSubscriptionsIOS();
     } catch {
       try {
-        await Linking.openURL("https://apps.apple.com/account/subscriptions");
+        await Linking.openURL(getManageSubscriptionUrl());
       } catch {
         Alert.alert(
           "Unable to Open",
@@ -740,7 +773,7 @@ export default function PaywallScreen() {
                       lineHeight: 18,
                     }}
                   >
-                    We’re confirming your App Store status. This can take a
+                    We’re confirming your {getStoreDisplayName()} status. This can take a
                     moment.
                   </Text>
                 </>
@@ -871,103 +904,106 @@ export default function PaywallScreen() {
                   lineHeight: 20,
                 }}
               >
-                Please wait while Drive Legal verifies your existing App Store
+                Please wait while Drive Legal verifies your existing {getStoreDisplayName()}
                 subscription before showing billing options.
               </Text>
             </View>
-          ) : isActive ? (
-            <View
-              style={{
-                backgroundColor: "rgba(255,255,255,0.05)",
-                borderRadius: 16,
-                padding: 16,
-                borderWidth: 1,
-                borderColor: "rgba(255,255,255,0.1)",
-              }}
-            >
-              <Text
-                style={{
-                  color: "#FFFFFF",
-                  fontSize: 14,
-                  fontWeight: "700",
-                  textAlign: "center",
-                  marginBottom: 8,
-                }}
-              >
-               Current Plan:{" "}
-               {activeSubscriptionSummary.planLabel ?? "Subscription"}
-              </Text>
-              <Text
-                style={{
-                  color: "#D1D5DB",
-                  fontSize: 13,
-                  textAlign: "center",
-                  marginBottom: 4,
-                }}
-              >
-                Price: {activeSubscriptionSummary.priceLabel ?? "Unavailable"}
-              </Text>
-              <Text
-                style={{
-                  color: "#8AACDA",
-                  fontSize: 12,
-                  textAlign: "center",
-                  marginBottom: 14,
-                }}
-              >
-                Renewal Date:{" "}
-                {activeSubscriptionSummary.renewalLabel ?? "Unavailable"}
-              </Text>
-              <TouchableOpacity
-                onPress={handleManageSubscription}
-                style={{
-                  backgroundColor: "#5980E9",
-                  borderRadius: 14,
-                  paddingVertical: 16,
-                  alignItems: "center",
-                  shadowColor: "#5980E9",
-                  shadowOffset: { width: 0, height: 4 },
-                  shadowOpacity: 0.3,
-                  shadowRadius: 8,
-                  elevation: 6,
-                }}
-              >
-                <Text
-                  style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "800" }}
-                >
-                  Manage Subscription
-                </Text>
-              </TouchableOpacity>
-            </View>
           ) : (
             <>
+              {isActive && (
+               <View
+                 style={{
+                   backgroundColor: "rgba(255,255,255,0.05)",
+                   borderRadius: 16,
+                   padding: 16,
+                   borderWidth: 1,
+                   borderColor: "rgba(255,255,255,0.1)",
+                   marginBottom: 12,
+                 }}
+               >
+                 <Text
+                   style={{
+                     color: "#FFFFFF",
+                     fontSize: 14,
+                     fontWeight: "700",
+                     textAlign: "center",
+                     marginBottom: 8,
+                   }}
+                 >
+                   Current Plan:{" "}
+                   {activeSubscriptionSummary.planLabel ?? "Subscription"}
+                 </Text>
+                 <Text
+                   style={{
+                     color: "#D1D5DB",
+                     fontSize: 13,
+                     textAlign: "center",
+                     marginBottom: 4,
+                   }}
+                 >
+                   Price: {activeSubscriptionSummary.priceLabel ?? "Unavailable"}
+                 </Text>
+                 <Text
+                   style={{
+                     color: "#8AACDA",
+                     fontSize: 12,
+                     textAlign: "center",
+                     marginBottom: 14,
+                   }}
+                 >
+                   Renewal Date:{" "}
+                   {activeSubscriptionSummary.renewalLabel ?? "Unavailable"}
+                 </Text>
+                 <TouchableOpacity
+                   onPress={handleManageSubscription}
+                   style={{
+                     backgroundColor: "#5980E9",
+                     borderRadius: 14,
+                     paddingVertical: 16,
+                     alignItems: "center",
+                     shadowColor: "#5980E9",
+                     shadowOffset: { width: 0, height: 4 },
+                     shadowOpacity: 0.3,
+                     shadowRadius: 8,
+                     elevation: 6,
+                   }}
+                 >
+                   <Text
+                     style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "800" }}
+                   >
+                     Manage Subscription
+                   </Text>
+                 </TouchableOpacity>
+               </View>
+              )}
               {!productsLoading && productsUnavailable && (
-                <View
-                  style={{
+               <View
+                 style={{
                     backgroundColor: "rgba(239,68,68,0.15)",
-                    borderRadius: 12,
-                    padding: 12,
-                    borderWidth: 1,
-                    borderColor: "rgba(239,68,68,0.3)",
-                    marginBottom: 12,
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: "#FCA5A5",
-                      fontSize: 12,
-                      textAlign: "center",
-                      lineHeight: 18,
-                    }}
-                  >
-                    App Store pricing is temporarily unavailable. Please wait for
-                    the prices to load before subscribing.
-                  </Text>
-                </View>
+                   borderRadius: 12,
+                   padding: 12,
+                   borderWidth: 1,
+                   borderColor: "rgba(239,68,68,0.3)",
+                   marginBottom: 12,
+                 }}
+               >
+                 <Text
+                   style={{
+                     color: "#FCA5A5",
+                     fontSize: 12,
+                     textAlign: "center",
+                     lineHeight: 18,
+                   }}
+                 >
+                   {getPricingUnavailableMessage()}
+                 </Text>
+               </View>
               )}
 
               {PLANS.map((plan) => {
-                const isSelected = selectedPlan === plan.id;
+                const isSelected = effectiveSelectedPlan === plan.id;
+                const isActiveSelection =
+                  isActive && subscriptionState?.plan === plan.id;
                 const product =
                   plan.id === "monthly" ? monthlyProduct : annualProduct;
                 const planPrice = displayPrice(plan);
@@ -977,17 +1013,23 @@ export default function PaywallScreen() {
                   <TouchableOpacity
                     key={plan.id}
                     onPress={() => setSelectedPlan(plan.id)}
-                    disabled={productsLoading || showUnavailable}
+                    disabled={isActive || productsLoading || showUnavailable}
                     style={{
-                      backgroundColor: isSelected
-                        ? "rgba(89,128,233,0.2)"
-                        : "rgba(255,255,255,0.05)",
+                      backgroundColor: isActiveSelection
+                        ? "rgba(34,197,94,0.15)"
+                        : isSelected
+                          ? "rgba(89,128,233,0.2)"
+                          : "rgba(255,255,255,0.05)",
                       borderRadius: 16,
                       padding: 20,
                       paddingLeft: 54,
                       marginBottom: 12,
                       borderWidth: 2,
-                      borderColor: isSelected ? "#5980E9" : "rgba(255,255,255,0.1)",
+                      borderColor: isActiveSelection
+                        ? "#22C55E"
+                        : isSelected
+                          ? "#5980E9"
+                          : "rgba(255,255,255,0.1)",
                       position: "relative",
                       opacity: productsLoading || showUnavailable ? 0.75 : 1,
                     }}
@@ -1053,6 +1095,18 @@ export default function PaywallScreen() {
                           marginLeft: 12,
                         }}
                       >
+                        {isActiveSelection && (
+                          <Text
+                            style={{
+                              color: "#86EFAC",
+                              fontSize: 11,
+                              fontWeight: "800",
+                              marginBottom: 4,
+                            }}
+                          >
+                            ✓ ACTIVE
+                          </Text>
+                        )}
                         {productsLoading ? (
                           <View style={{ alignItems: "flex-end" }}>
                             <ActivityIndicator color="#FFFFFF" size="small" />
@@ -1107,20 +1161,36 @@ export default function PaywallScreen() {
                         height: 20,
                         borderRadius: 10,
                         borderWidth: 2,
-                        borderColor: isSelected ? "#5980E9" : "#4A6AB0",
+                        borderColor: isActiveSelection
+                          ? "#22C55E"
+                          : isSelected
+                            ? "#5980E9"
+                            : "#4A6AB0",
                         alignItems: "center",
                         justifyContent: "center",
                       }}
                     >
-                      {isSelected && (
-                        <View
+                      {isActiveSelection ? (
+                        <Text
                           style={{
-                            width: 10,
-                            height: 10,
-                            borderRadius: 5,
-                            backgroundColor: "#5980E9",
+                            color: "#22C55E",
+                            fontSize: 12,
+                            fontWeight: "900",
                           }}
-                        />
+                        >
+                          ✓
+                        </Text>
+                      ) : (
+                        isSelected && (
+                          <View
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 5,
+                              backgroundColor: "#5980E9",
+                            }}
+                          />
+                        )
                       )}
                     </View>
                   </TouchableOpacity>
@@ -1236,10 +1306,7 @@ export default function PaywallScreen() {
               lineHeight: 16,
             }}
           >
-            Payment will be charged to your Apple ID account at confirmation of
-            purchase. Subscription automatically renews unless cancelled at
-            least 24 hours before the end of the current period. Manage or
-            cancel your subscription in your Apple ID account settings.
+            {getPaymentLegalCopy()}
           </Text>
         </View>
       </ScrollView>

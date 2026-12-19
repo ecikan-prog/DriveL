@@ -81,7 +81,7 @@ export const drivers = mysqlTable("drivers", {
     .notNull(),
   appAccountToken: varchar("appAccountToken", { length: 36 }).unique(),
   subscriptionPlan: mysqlEnum("subscriptionPlan", ["monthly", "annual"]),
-  subscriptionId: varchar("subscriptionId", { length: 255 }),
+  subscriptionId: varchar("subscriptionId", { length: 1024 }),
   currentPeriodEnd: varchar("currentPeriodEnd", { length: 32 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),

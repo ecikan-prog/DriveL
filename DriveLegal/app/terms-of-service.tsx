@@ -146,18 +146,21 @@ export default function TermsOfServiceScreen() {
         auto-renewable subscription.
         {"\n\n"}
         The applicable subscription price, trial conditions and billing period
-        will be displayed in the application and App Store before purchase. The
-        intended annual price at the date of these Terms is NZ$69.99,
+        will be displayed in the application and in the App Store or Google Play
+        before purchase. The intended annual price at the date of these Terms is
+        NZ$69.99,
         {"\n\n"}
         Prices and subscription availability may change. Any applicable price
         will be shown before you confirm a purchase or renewal.
         {"\n\n"}
-        Payment, renewal, billing, cancellation and refund processing for an
-        Apple subscription are managed through your Apple Account and are
-        subject to Apple’s applicable terms and policies.
+        Payment, renewal, billing, cancellation and refund processing for a
+        subscription are managed through your Apple Account on iOS or your
+        Google Play account on Android, and are subject to Apple’s or Google’s
+        applicable terms and policies.
         {"\n\n"}
         A subscription may automatically renew unless cancelled through the
-        relevant App Store subscription settings before the renewal date.
+        relevant App Store or Google Play subscription settings before the
+        renewal date.
         {"\n\n"}
         Cancelling a subscription prevents future renewal but does not
         automatically delete your Drive Legal account or stored records.
@@ -218,8 +221,8 @@ export default function TermsOfServiceScreen() {
 
       <LegalSection number={14} title="Third-Party Services">
         Drive Legal may rely on or link to third-party services, including
-        hosting, authentication, email, mapping, device, payment and App Store
-        services.
+        hosting, authentication, email, mapping, device, payment, App Store and
+        Google Play services.
         {"\n\n"}
         Third-party services may be governed by their own terms and privacy
         policies. We are not responsible for third-party services outside our

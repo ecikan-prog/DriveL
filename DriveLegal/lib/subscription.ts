@@ -11,10 +11,10 @@
  * • AsyncStorage is ONLY an account-scoped cache.
  * • Local premium access must reflect the authenticated account state
  *   accepted by the server for that account.
- * • The 21-day free trial is an Apple introductory offer configured in
- *   App Store Connect.  The local trialEndDate field is kept for
- *   backward-compatibility with the server schema; it is NOT the gating
- *   mechanism for trial access on iOS.
+ * • The 21-day free trial is a store introductory offer configured in
+ *   App Store Connect or Google Play Console.  The local trialEndDate field
+ *   is kept for backward-compatibility with the server schema; it is NOT the
+ *   gating mechanism for trial access on iOS or Android.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
@@ -50,7 +50,13 @@ export type SubscriptionState = {
   pendingServerConfirmation?: boolean;
 };
 
+type SubscriptionStateListener = (state: SubscriptionState) => void;
+
 const TRIAL_DAYS = 21;
+const subscriptionStateListeners = new Map<
+  string,
+  Set<SubscriptionStateListener>
+>();
 
 // ─── Server sync (called after login) ────────────────────────────────────────
 
@@ -101,6 +107,16 @@ export async function syncSubscriptionFromServer(params: {
   const cached = await readStoredSubscriptionState(params.userId);
 
   if (
+    source === "session" &&
+    cached?.pendingServerConfirmation &&
+    cached.status === "active" &&
+    (incomingState.status === "expired" || incomingState.status === "cancelled") &&
+    shouldValidateWithNativeStore()
+  ) {
+    return refreshIAPEntitlement(params.userId);
+  }
+
+  if (
     cached &&
     shouldKeepProtectedLocalEntitlement({
       cached,
@@ -121,7 +137,7 @@ export async function syncSubscriptionFromServer(params: {
   if (
     source === "session" &&
     state.status === "active" &&
-    shouldValidateWithStoreKit()
+    shouldValidateWithNativeStore()
   ) {
     return refreshIAPEntitlement(params.userId);
   }
@@ -142,7 +158,7 @@ export async function refreshIAPEntitlement(
 ): Promise<SubscriptionState> {
   const cached = await getSubscriptionState(userId);
 
-  if (!shouldValidateWithStoreKit()) {
+  if (!shouldValidateWithNativeStore()) {
     return cached;
   }
 
@@ -160,13 +176,16 @@ export async function refreshIAPEntitlement(
       }
 
       if (
-        entitlement.transactionId &&
-        entitlement.transactionId !== accountSubscriptionId
+        !matchesAccountSubscriptionId(accountSubscriptionId, {
+          transactionId: entitlement.transactionId,
+          originalTransactionId: entitlement.originalTransactionId,
+        })
       ) {
         console.warn(
-          "[IAP] StoreKit transactionId does not match account subscriptionId — rejecting.",
+          "[IAP] StoreKit entitlement does not match account subscriptionId — rejecting.",
           {
             storeKitTransactionId: entitlement.transactionId,
+            storeKitOriginalTransactionId: entitlement.originalTransactionId,
             accountSubscriptionId,
             userId,
           },
@@ -183,6 +202,11 @@ export async function refreshIAPEntitlement(
         userId,
         status: "active",
         plan: entitlement.plan,
+        subscriptionId:
+          normaliseSubscriptionId(entitlement.originalTransactionId) ??
+          accountSubscriptionId ??
+          entitlement.transactionId ??
+          cached.subscriptionId,
         currentPeriodEnd: periodEnd,
         lastChecked: new Date().toISOString(),
         iapVerified: true,
@@ -326,6 +350,7 @@ export async function saveSubscriptionState(
     `${SUBSCRIPTION_KEY}_${state.userId}`,
     JSON.stringify(state),
   );
+  notifySubscriptionStateListeners(state);
 }
 
 async function readStoredSubscriptionState(
@@ -403,13 +428,6 @@ function isGenuinelyNewerServerState(
     return false;
   }
 
-  if (
-    cached.status === "active" &&
-    (incoming.status === "expired" || incoming.status === "cancelled")
-  ) {
-    return true;
-  }
-
   const cachedPeriodEnd = parseTime(cached.currentPeriodEnd);
   const incomingPeriodEnd = parseTime(incoming.currentPeriodEnd);
 
@@ -439,8 +457,59 @@ function parseTime(value?: string | null): number | null {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
-function shouldValidateWithStoreKit(): boolean {
-  return Platform.OS === "ios";
+function matchesAccountSubscriptionId(
+  accountSubscriptionId: string,
+  entitlement: {
+    transactionId?: string | null;
+    originalTransactionId?: string | null;
+  },
+): boolean {
+  const normalisedAccountId = normaliseSubscriptionId(accountSubscriptionId);
+
+  if (!normalisedAccountId) {
+    return false;
+  }
+
+  return (
+    normalisedAccountId ===
+      normaliseSubscriptionId(entitlement.originalTransactionId) ||
+    normalisedAccountId === normaliseSubscriptionId(entitlement.transactionId)
+  );
+}
+
+function notifySubscriptionStateListeners(state: SubscriptionState): void {
+  const listeners = subscriptionStateListeners.get(state.userId);
+  if (!listeners || listeners.size === 0) {
+    return;
+  }
+
+  for (const listener of listeners) {
+    listener(state);
+  }
+}
+
+export function subscribeToSubscriptionState(
+  userId: string,
+  listener: SubscriptionStateListener,
+): () => void {
+  const listeners = subscriptionStateListeners.get(userId) ?? new Set();
+  listeners.add(listener);
+  subscriptionStateListeners.set(userId, listeners);
+
+  return () => {
+    const currentListeners = subscriptionStateListeners.get(userId);
+    if (!currentListeners) {
+      return;
+    }
+    currentListeners.delete(listener);
+    if (currentListeners.size === 0) {
+      subscriptionStateListeners.delete(userId);
+    }
+  };
+}
+
+function shouldValidateWithNativeStore(): boolean {
+  return Platform.OS === "ios" || Platform.OS === "android";
 }
 
 async function revokeActiveSubscription(

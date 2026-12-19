@@ -210,6 +210,7 @@ export default function LoginScreen() {
   return (
     <ScreenContainer
       edges={["top", "left", "right"]}
+      androidSafeBottom
       containerClassName="bg-[#3156D3]"
       safeAreaClassName="bg-[#3156D3]"
     >

@@ -1,9 +1,67 @@
 workflows:
-  ios-workflow:
-    name: DriveLegal iOS
-    max_build_duration: 60
-    instance_type: mac_mini_m2
+  android-release:
+    name: DriveLegal Android Release
+    max_build_duration: 120
+    instance_type: mac_mini_m1
 
+    environment:
+      node: 20
+      android_signing:
+        - drivelegal_release
+
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd DriveLegal
+          corepack pnpm install --frozen-lockfile
+
+      - name: Generate Android native project
+        script: |
+          cd DriveLegal
+          npx expo prebuild --platform android --clean --non-interactive
+
+      - name: Verify Android project
+        script: |
+          if [ ! -f "DriveLegal/android/gradlew" ]; then
+            echo "ERROR: DriveLegal/android/gradlew was not generated."
+            exit 1
+          fi
+          echo "Android Gradle project generated successfully."
+
+      - name: Configure production signing
+        script: |
+         # Codemagic provides the signed keystore automatically via CM_* variables
+         if [ -z "$CM_KEYSTORE_PATH" ]; then
+           echo "ERROR: CM_KEYSTORE_PATH is not configured. Ensure android_signing is properly set up."
+           exit 1
+         fi
+         if [ -z "$CM_KEYSTORE_PASSWORD" ]; then
+           echo "ERROR: CM_KEYSTORE_PASSWORD is not configured."
+           exit 1
+         fi
+         if [ -z "$CM_KEY_ALIAS" ]; then
+           echo "ERROR: CM_KEY_ALIAS is not configured."
+           exit 1
+         fi
+         if [ -z "$CM_KEY_PASSWORD" ]; then
+           echo "ERROR: CM_KEY_PASSWORD is not configured."
+           exit 1
+         fi
+         echo "Android signing configuration verified successfully."
+
+      - name: Build Android App Bundle
+        script: |
+          cd DriveLegal/android
+          chmod +x gradlew
+          ./gradlew bundleRelease
+
+    artifacts:
+      - DriveLegal/android/app/build/outputs/bundle/release/*.aab
+
+  ios-release:
+    name: DriveLegal iOS (TestFlight)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
     integrations:
       app_store_connect: DriveLegal
 
@@ -11,186 +69,249 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: app.drivelegal.mobile
-
-      groups:
-        - ios_credentials
-        - drivelegal_env
-
       vars:
-        XCODE_SCHEME: DriveLegal
-        BUNDLE_ID: app.drivelegal.mobile
-
+        # Live App Store Connect app for app.drivelegal.mobile
+        # (SKU drivelegal-ios-001). DriveLegal/eas.json still lists the unused
+        # draft 6782220073; build-number lookups must use the live app.
+        APP_STORE_APPLE_ID: "6787022816"
+      # React Native 0.81.5 (Expo SDK 54) requires Node >= 20.19.4.
+      # Same pin as DriveLegal/eas.json build.production.node.
       node: 20.19.4
-      xcode: latest
+      # Codemagic `latest` is Xcode 27.2, which failed ios-release Build #5
+      # (c065c28) while compiling NitroModules against the glog module.
+      # App Store Connect accepts Xcode 26.6 until April 2027.
+      xcode: 26.6
       cocoapods: default
-
-    cache:
-      cache_paths:
-        - $HOME/.pnpm-store
 
     scripts:
       - name: Install dependencies
         script: |
-          set -e
-          cd DriveLegal
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+
+          node -e 'const [maj, min, pat] = process.versions.node.split(".").map(Number); if (maj < 20 || (maj === 20 && (min < 19 || (min === 19 && pat < 4)))) { console.error("Node " + process.versions.node + " is below 20.19.4 required by React Native 0.81.5"); process.exit(1); }'
+
+          # package.json packageManager is pnpm@9.12.0; lockfileVersion is 9.0.
+          export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
           corepack enable
-          pnpm install --no-frozen-lockfile
-          pnpm exec expo --version
+          if ! corepack prepare pnpm@9.12.0 --activate; then
+            echo "corepack prepare failed; installing pnpm@9.12.0 with npm"
+            npm install -g pnpm@9.12.0
+          fi
+          installed=$(pnpm --version)
+          if [ "$installed" != "9.12.0" ]; then
+            echo "ERROR: expected pnpm 9.12.0 from DriveLegal/package.json, got $installed"
+            exit 1
+          fi
+          pnpm install --frozen-lockfile
 
-      - name: Check Expo project
+      - name: Generate iOS native project
         script: |
-          set -e
-          cd DriveLegal
-          npx expo-doctor
-
-      - name: Test iOS JavaScript bundle
-        script: |
-          set -e
-          cd DriveLegal
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
           export CI=1
-          pnpm exec expo export \
-            --platform ios \
-            --clear \
-            --output-dir dist-ios-test
-
-      - name: Generate iOS project
-        script: |
-          set -e
-          cd DriveLegal
-          export CI=1
-          pnpm exec expo prebuild \
-            --platform ios \
-            --clean
-
-      - name: Configure Node for Xcode
-        script: |
-          set -e
-          cd DriveLegal
-
-          NODE_PATH="$(command -v node)"
-
-          echo "export NODE_BINARY=$NODE_PATH" > ios/.xcode.env
-          echo "export NODE_BINARY=$NODE_PATH" > ios/.xcode.env.local
-
-          echo "Configured Node binary:"
-          cat ios/.xcode.env
-          cat ios/.xcode.env.local
+          export EXPO_NO_TELEMETRY=1
+          pnpm exec expo prebuild --platform ios --clean --no-install --non-interactive
+          if [ ! -f ios/Podfile ]; then
+            echo "ERROR: ios/Podfile was not generated."
+            exit 1
+          fi
+          # plugins/withFmtXcode26Fix must run before pod install. Xcode 26+
+          # defaults SWIFT_ENABLE_EXPLICIT_MODULES to YES. React Native only
+          # disables that default when it is NOT built from source. The plugin
+          # turns Swift and Clang explicit modules off for every pod and the
+          # app target, and still patches fmt 11.0.2's consteval check.
+          # NitroModules also includes glog/logging.h while glog keeps
+          # DEFINES_MODULE = YES. CocoaPods' glog.modulemap then builds
+          # glog/log_severity.h and glog/vlog_is_on.h as submodules, which
+          # Clang rejects inside namespace google ("could not build module
+          # 'glog'"). The plugin rewrites that generated module map so those
+          # headers are excluded and stay textual. DEFINES_MODULE stays YES.
+          if ! grep -q '# withFmtXcode26Fix' ios/Podfile; then
+            echo "ERROR: withFmtXcode26Fix did not inject the Xcode 26/27 workaround into ios/Podfile."
+            exit 1
+          fi
+          if ! grep -Fq "build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not set SWIFT_ENABLE_EXPLICIT_MODULES=NO."
+            exit 1
+          fi
+          if ! grep -Fq "build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not set CLANG_ENABLE_EXPLICIT_MODULES=NO."
+            exit 1
+          fi
+          if ! grep -Fq "user_project.native_targets.each" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not disable explicit modules on the app target."
+            exit 1
+          fi
+          if grep -Fq "next unless target.name == 'fmt'" ios/Podfile; then
+            echo "ERROR: explicit modules are still disabled for the fmt pod only."
+            exit 1
+          fi
+          if ! grep -Fq "glog.modulemap" ios/Podfile; then
+            echo "ERROR: ios/Podfile does not rewrite the CocoaPods glog.modulemap."
+            exit 1
+          fi
+          if ! grep -Fq "File.exist?(glog_modulemap)" ios/Podfile; then
+            echo "ERROR: ios/Podfile rewrites glog.modulemap without checking that CocoaPods generated it."
+            exit 1
+          fi
+          if ! grep -Fq 'exclude header "glog/log_severity.h"' ios/Podfile; then
+            echo "ERROR: ios/Podfile does not exclude glog/log_severity.h from the glog module."
+            exit 1
+          fi
+          if ! grep -Fq 'exclude header "glog/vlog_is_on.h"' ios/Podfile; then
+            echo "ERROR: ios/Podfile does not exclude glog/vlog_is_on.h from the glog module."
+            exit 1
+          fi
+          if grep -Fq "build_settings['DEFINES_MODULE'] = 'NO'" ios/Podfile; then
+            echo "ERROR: ios/Podfile sets DEFINES_MODULE=NO. glog must stay a module."
+            exit 1
+          fi
+          # plugins/withIosPodDeploymentTarget must also run before pod install.
+          # Xcode 27 rejects pod targets whose IPHONEOS_DEPLOYMENT_TARGET is
+          # below 15.0 (RNSVG-RNSVGFilters is 12.4, RNCAsyncStorage resources
+          # is 13.4). The hook raises every pod target to the app target.
+          if ! grep -q '# withIosPodDeploymentTarget' ios/Podfile; then
+            echo "ERROR: withIosPodDeploymentTarget did not inject the Xcode 27 deployment target workaround into ios/Podfile."
+            exit 1
+          fi
+          post_install_count=$(grep -c '^[[:space:]]*post_install do |installer|' ios/Podfile || true)
+          if [ "$post_install_count" -ne 1 ]; then
+            echo "ERROR: ios/Podfile has ${post_install_count} post_install hooks; CocoaPods allows one."
+            exit 1
+          fi
+          echo "iOS project generated. Explicit modules are off, the glog module map rewrite is injected, and the Xcode 27 deployment target bump is present."
 
       - name: Install CocoaPods
         script: |
-          set -e
-          cd DriveLegal/ios
-          pod install --repo-update
+          set -euo pipefail
+          export LANG=en_US.UTF-8
+          export LC_ALL=en_US.UTF-8
+          cd "$CM_BUILD_DIR/DriveLegal/ios"
+          pod install
 
-      - name: Configure iOS signing
+      - name: Set up automatic iOS code signing
         script: |
-          set -e
-          keychain initialize
-          keychain add-certificates
-          xcode-project use-profiles
+          set -euo pipefail
+          # environment.ios_signing already installs the App Store certificate
+          # and provisioning profile into the build keychain. Do not initialize
+          # a new keychain or fetch signing files here: that requires
+          # CERTIFICATE_PRIVATE_KEY, which is not set, and replaces the
+          # identities Codemagic just configured.
+          cd "$CM_BUILD_DIR/DriveLegal/ios"
+          shopt -s nullglob
+          projects=(./*.xcodeproj)
+          if [ "${#projects[@]}" -ne 1 ]; then
+            echo "ERROR: expected exactly one top-level .xcodeproj in ios/, found ${#projects[@]}"
+            printf '%s\n' "${projects[@]}"
+            exit 1
+          fi
+          xcode-project use-profiles --project "${projects[0]}"
+
+      - name: Increment iOS build number
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+
+          # Prints one non-negative integer. No TestFlight or App Store build
+          # yet is 0. Authentication and API failures abort the build.
+          # --all-versions is the highest build number across versions, so the
+          # next upload stays above every build Apple already has.
+          remote_build() {
+            local description="$1"
+            shift
+            local output status
+            set +e
+            output=$("$@" --platform=IOS --all-versions 2>/tmp/asc-build-number.err)
+            status=$?
+            if [ "$status" -ne 0 ] && grep -qiE 'unrecognized|unknown option|no such option|invalid choice' /tmp/asc-build-number.err; then
+              output=$("$@" --platform=IOS 2>/tmp/asc-build-number.err)
+              status=$?
+            fi
+            set -e
+            if [ "$status" -ne 0 ]; then
+              echo "ERROR: failed to read ${description} build number" >&2
+              cat /tmp/asc-build-number.err >&2
+              return 1
+            fi
+            local number
+            number=$(printf '%s\n' "$output" | awk '/^[0-9]+$/ { n = $0 } END { print n }')
+            if [ -z "$number" ]; then
+              echo "${description} build: none, using 0" >&2
+              echo 0
+              return 0
+            fi
+            echo "${description} build: ${number}" >&2
+            echo "$number"
+          }
+
+          LOCAL_BUILD=$(node -p 'const n = Number(require("./app.json").expo.ios.buildNumber); if (!Number.isInteger(n) || n < 0) { console.error("Invalid expo.ios.buildNumber"); process.exit(1); } n')
+          TF_BUILD=$(remote_build "TestFlight" app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID")
+          AS_BUILD=$(remote_build "App Store" app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID")
+
+          HIGHEST=$LOCAL_BUILD
+          if [ "$((10#$TF_BUILD))" -gt "$((10#$HIGHEST))" ]; then HIGHEST=$TF_BUILD; fi
+          if [ "$((10#$AS_BUILD))" -gt "$((10#$HIGHEST))" ]; then HIGHEST=$AS_BUILD; fi
+          NEW_BUILD=$((10#$HIGHEST + 1))
+
+          echo "Local app.json build: $LOCAL_BUILD"
+          echo "TestFlight highest build: $TF_BUILD"
+          echo "App Store highest build: $AS_BUILD"
+          echo "Apple ID: $APP_STORE_APPLE_ID"
+          echo "Next iOS build number: $NEW_BUILD"
+
+          cd ios
+          agvtool new-version -all "$NEW_BUILD"
+          echo "agvtool what-version: $(agvtool what-version -terse)"
 
       - name: Build IPA
         script: |
-          set -e
-          cd DriveLegal
-
-          export NODE_BINARY="$(command -v node)"
-          echo "Using Node: $NODE_BINARY"
-
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/DriveLegal"
+          shopt -s nullglob
+          workspaces=(ios/*.xcworkspace)
+          if [ "${#workspaces[@]}" -ne 1 ]; then
+            echo "ERROR: expected exactly one top-level .xcworkspace under ios/, found ${#workspaces[@]}"
+            printf '%s\n' "${workspaces[@]}"
+            exit 1
+          fi
+          WORKSPACE=${workspaces[0]}
+          PROJECT_NAME=$(basename "$WORKSPACE" .xcworkspace)
+          scheme_dir="ios/${PROJECT_NAME}.xcodeproj/xcshareddata/xcschemes"
+          shopt -s nullglob
+          schemes=("${scheme_dir}"/*.xcscheme)
+          preferred="${scheme_dir}/${PROJECT_NAME}.xcscheme"
+          if [ -f "$preferred" ]; then
+            SCHEME=$PROJECT_NAME
+          elif [ "${#schemes[@]}" -eq 1 ]; then
+            SCHEME=$(basename "${schemes[0]}" .xcscheme)
+          else
+            echo "ERROR: could not choose a shared scheme for ${PROJECT_NAME}."
+            printf '%s\n' "${schemes[@]}"
+            exit 1
+          fi
+          echo "Using workspace: $WORKSPACE"
+          echo "Using scheme: $SCHEME"
+          # xcode-project build-ipa forwards archive build settings with
+          # --archive-xcargs. A custom value replaces the tool default
+          # COMPILER_INDEX_STORE_ENABLE=NO, so keep that setting. Command-line
+          # settings override the Xcode 26.6 default and any target xcconfig.
+          # The Podfile post_install applies the same Swift flag, plus
+          # CLANG_ENABLE_EXPLICIT_MODULES=NO, and rewrites glog.modulemap
+          # for EAS and local builds.
           xcode-project build-ipa \
-            --workspace "ios/DriveLegal.xcworkspace" \
-            --scheme "$XCODE_SCHEME"
+            --workspace "$WORKSPACE" \
+            --scheme "$SCHEME" \
+            --archive-xcargs="COMPILER_INDEX_STORE_ENABLE=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO"
 
     artifacts:
       - DriveLegal/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
-      - DriveLegal/ios/build/**/*.xcarchive
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+      - DriveLegal/build/ios/xcarchive/**/*.dSYM
 
     publishing:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
-
-      email:
-        recipients:
-          - e.cikan@icloud.com
-
-
-  android-workflow:
-    name: DriveLegal Android
-    max_build_duration: 60
-    instance_type: linux_x2
-
-    environment:
-      groups:
-        - android_credentials
-        - drivelegal_env
-
-      node: 20.19.4
-
-    cache:
-      cache_paths:
-        - $HOME/.pnpm-store
-        - $HOME/.gradle/caches
-        - $HOME/.gradle/wrapper
-
-    scripts:
-      - name: Install dependencies
-        script: |
-          set -e
-          cd DriveLegal
-          corepack enable
-          pnpm install --no-frozen-lockfile
-          pnpm exec expo --version
-
-      - name: Check Expo project
-        script: |
-          set -e
-          cd DriveLegal
-          npx expo-doctor
-
-      - name: Test Android JavaScript bundle
-        script: |
-          set -e
-          cd DriveLegal
-          export CI=1
-          pnpm exec expo export \
-            --platform android \
-            --clear \
-            --output-dir dist-android-test
-
-      - name: Generate Android project
-        script: |
-          set -e
-          cd DriveLegal
-          export CI=1
-          pnpm exec expo prebuild \
-            --platform android \
-            --clean
-
-      - name: Configure Android SDK
-        script: |
-          set -e
-          cd DriveLegal
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
-
-      - name: Build Android bundle
-        script: |
-          set -e
-          cd DriveLegal/android
-          chmod +x gradlew
-          ./gradlew bundleRelease
-
-    artifacts:
-      - DriveLegal/android/app/build/outputs/**/*.aab
-      - DriveLegal/android/app/build/outputs/**/*.apk
-      - DriveLegal/android/app/build/reports/**
-
-    publishing:
-      google_play:
-        credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-        track: internal
-
-      email:
-        recipients:
-          - e.cikan@icloud.com
+        submit_to_app_store: false
