@@ -18,6 +18,7 @@ import { exportRouter } from "./export-routes";
 import { adminRouter } from "./admin";
 import { registerAdminUi } from "./admin-ui";
 import { registerAppleSubscriptionRoutes } from "./apple-subscriptions";
+import { registerGooglePlaySubscriptionRoutes } from "./google-play-subscriptions";
 import { registerOperatorUi } from "./operator-ui";
 
 
@@ -75,6 +76,7 @@ registerOAuthRoutes(app);
 portalRouter(app);
 adminRouter(app);
 registerAppleSubscriptionRoutes(app);
+registerGooglePlaySubscriptionRoutes(app);
 registerOperatorUi(app);
 registerAdminUi(app);
 excelProtectedRouter(app);

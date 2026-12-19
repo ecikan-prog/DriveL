@@ -11,10 +11,10 @@
  * • AsyncStorage is ONLY an account-scoped cache.
  * • Local premium access must reflect the authenticated account state
  *   accepted by the server for that account.
- * • The 21-day free trial is an Apple introductory offer configured in
- *   App Store Connect.  The local trialEndDate field is kept for
- *   backward-compatibility with the server schema; it is NOT the gating
- *   mechanism for trial access on iOS.
+ * • The 21-day free trial is a store introductory offer configured in
+ *   App Store Connect or Google Play Console.  The local trialEndDate field
+ *   is kept for backward-compatibility with the server schema; it is NOT the
+ *   gating mechanism for trial access on iOS or Android.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
@@ -111,7 +111,7 @@ export async function syncSubscriptionFromServer(params: {
     cached?.pendingServerConfirmation &&
     cached.status === "active" &&
     (incomingState.status === "expired" || incomingState.status === "cancelled") &&
-    shouldValidateWithStoreKit()
+    shouldValidateWithNativeStore()
   ) {
     return refreshIAPEntitlement(params.userId);
   }
@@ -137,7 +137,7 @@ export async function syncSubscriptionFromServer(params: {
   if (
     source === "session" &&
     state.status === "active" &&
-    shouldValidateWithStoreKit()
+    shouldValidateWithNativeStore()
   ) {
     return refreshIAPEntitlement(params.userId);
   }
@@ -158,7 +158,7 @@ export async function refreshIAPEntitlement(
 ): Promise<SubscriptionState> {
   const cached = await getSubscriptionState(userId);
 
-  if (!shouldValidateWithStoreKit()) {
+  if (!shouldValidateWithNativeStore()) {
     return cached;
   }
 
@@ -508,8 +508,8 @@ export function subscribeToSubscriptionState(
   };
 }
 
-function shouldValidateWithStoreKit(): boolean {
-  return Platform.OS === "ios";
+function shouldValidateWithNativeStore(): boolean {
+  return Platform.OS === "ios" || Platform.OS === "android";
 }
 
 async function revokeActiveSubscription(

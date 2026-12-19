@@ -1282,9 +1282,10 @@ export const appRouter = t.router({
         z.object({
           status: z.enum(["trial", "active", "expired", "cancelled"]),
           plan: z.enum(["monthly", "annual"]).nullable().optional(),
-          subscriptionId: z.string().max(255).nullable().optional(),
+          subscriptionId: z.string().max(1024).nullable().optional(),
           currentPeriodEnd: z.string().max(64).nullable().optional(),
           appAccountToken: z.string().uuid().nullable().optional(),
+          store: z.enum(["apple", "google"]).nullable().optional(),
         }),
       )
       .mutation(async ({ ctx, input }) => {
@@ -1310,6 +1311,7 @@ export const appRouter = t.router({
             requestedPlan: input.plan ?? null,
             requestedSubscriptionId: input.subscriptionId ?? null,
             requestedCurrentPeriodEnd: input.currentPeriodEnd ?? null,
+            requestedStore: input.store ?? null,
           });
         } catch (error) {
           console.error("[DriverAuth] Subscription sync failed:", error);
