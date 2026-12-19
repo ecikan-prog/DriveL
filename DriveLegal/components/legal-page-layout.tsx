@@ -52,6 +52,7 @@ export function LegalPageLayout({
   return (
     <ScreenContainer
       edges={["top", "left", "right"]}
+      androidSafeBottom
       containerClassName="bg-[#F5F7FB]"
       safeAreaClassName="bg-[#12386E]"
     >

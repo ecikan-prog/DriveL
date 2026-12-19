@@ -5,6 +5,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -46,7 +47,11 @@ export default function PinLoginScreen() {
   const { user, logout } = useAuthContext();
   const topInset = Math.max(
     insets.top,
-    Platform.OS === "ios" ? 59 : Platform.OS === "android" ? 28 : 16
+    Platform.OS === "ios"
+      ? 59
+      : Platform.OS === "android"
+        ? Math.max(28, StatusBar.currentHeight ?? 28)
+        : 16
   );
 
   const inputRef = useRef<TextInput>(null);
