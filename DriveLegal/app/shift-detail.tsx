@@ -13,6 +13,8 @@ import {
   Modal,
   TextInput,
   Alert,
+  Platform,
+  StatusBar,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -40,6 +42,10 @@ function isShiftLocked(log: DailyLog): boolean {
 export default function ShiftDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const topInset =
+    Platform.OS === "android"
+      ? Math.max(insets.top, StatusBar.currentHeight ?? 24)
+      : insets.top;
   const { user } = useAuthContext();
   const params = useLocalSearchParams<{ logId: string }>();
   const [log, setLog] = useState<DailyLog | null>(null);
@@ -102,7 +108,7 @@ export default function ShiftDetailScreen() {
 
   if (!log) {
     return (
-      <ScreenContainer edges={["top", "left", "right"]} style={{ backgroundColor: "#003366" }}>
+      <ScreenContainer edges={["top", "left", "right"]} androidSafeBottom style={{ backgroundColor: "#003366" }}>
 
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ color: "#93C5FD" }}>Loading...</Text>
@@ -116,10 +122,10 @@ export default function ShiftDetailScreen() {
   const locked = isShiftLocked(log);
 
   return (
-    <ScreenContainer edges={["left", "right"]} style={{ backgroundColor: "#003366" }}>
+    <ScreenContainer edges={["left", "right"]} androidSafeBottom style={{ backgroundColor: "#003366" }}>
 
       {/* Header */}
-      <View style={{ paddingHorizontal: 20, paddingTop: insets.top + 12, paddingBottom: 16, flexDirection: "row", alignItems: "center" }}>
+      <View style={{ paddingHorizontal: 20, paddingTop: topInset + 12, paddingBottom: 16, flexDirection: "row", alignItems: "center" }}>
         <TouchableOpacity onPress={() => router.back()} style={{ marginRight: 12 }}>
           <MaterialIcons name="arrow-back" size={24} color="#FFFFFF" />
         </TouchableOpacity>

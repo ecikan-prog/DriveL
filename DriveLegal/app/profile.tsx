@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenContainer } from "@/components/screen-container";
 import { restoreDriverSessionCloud, syncProfileToCloud } from "@/lib/cloud-sync";
 import { useAuthContext } from "@/lib/auth-context";
@@ -126,6 +127,12 @@ function SelectionModal({
   onSelect,
   onClose,
 }: SelectionModalProps) {
+  const insets = useSafeAreaInsets();
+  const androidSheetPadding =
+    Platform.OS === "android"
+      ? { paddingBottom: 16 + Math.max(insets.bottom, 24) }
+      : null;
+
   return (
     <Modal
       visible={visible}
@@ -140,7 +147,7 @@ function SelectionModal({
           activeOpacity={1}
           onPress={onClose}
         />
-        <View style={styles.modalSheet}>
+        <View style={[styles.modalSheet, androidSheetPadding]}>
           <View style={styles.modalHandle} />
           <Text style={styles.modalTitle}>{title}</Text>
           {description ? (

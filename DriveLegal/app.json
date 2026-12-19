@@ -31,6 +31,11 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "splash": {
+        "image": "./assets/images/splash-icon-android.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#003366"
+      },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.drivelegal.app",
@@ -64,6 +69,18 @@
           "resizeMode": "contain",
           "backgroundColor": "#003366",
           "dark": {
+            "backgroundColor": "#003366"
+          },
+          "ios": {
+            "image": "./assets/images/splash-icon.png",
+            "imageWidth": 200,
+            "resizeMode": "contain",
+            "backgroundColor": "#003366"
+          },
+          "android": {
+            "image": "./assets/images/splash-icon-android.png",
+            "imageWidth": 200,
+            "resizeMode": "contain",
             "backgroundColor": "#003366"
           }
         }
